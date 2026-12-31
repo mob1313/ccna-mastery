@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>CCNA Mastery</title>
+    <script>
+      (function () {
+        var routes = ['learn', 'labs', 'practice', 'dashboard', 'planner', 'glossary', 'cheatsheets', 'blueprint', 'search'];
+        var loc = window.location;
+        var parts = loc.pathname.split('/').filter(Boolean);
+        var base = parts[0] && routes.indexOf(parts[0]) === -1 ? '/' + parts[0] + '/' : '/';
+        var rest = loc.pathname.indexOf(base) === 0 ? loc.pathname.slice(base.length) : loc.pathname.replace(/^\//, '');
+        if (rest.slice(-1) === '/') rest = rest.slice(0, -1);
+        var hash = '#/' + rest + loc.search;
+        loc.replace(base + hash);
+      })();
+    </script>
+  </head>
+  <body>
+    <p>Redirecting to CCNA Mastery…</p>
+  </body>
+</html>
