@@ -10,6 +10,7 @@ export type Block =
   | { type: 'cli'; title?: string; code: string }
   | { type: 'table'; caption?: string; headers: string[]; rows: string[][] }
   | { type: 'diagram'; id: DiagramId; caption?: string }
+  | { type: 'deeper'; title: string; blocks: Block[] }
 
 export type DiagramId =
   | 'osi'
@@ -70,12 +71,14 @@ export interface BlueprintTopic {
 }
 
 export type QuestionKind = 'single' | 'multi' | 'order' | 'match' | 'simlet'
+export type QuestionDifficulty = 'easy' | 'medium' | 'hard'
 
 export interface ExamQuestion {
   id: string
   domain: DomainId
   topic: string
   kind: QuestionKind
+  difficulty?: QuestionDifficulty
   prompt: string
   choices?: string[]
   answer?: number | number[]
@@ -161,6 +164,14 @@ export type LabCheck =
   | { kind: 'snmp-community'; name: string }
   | { kind: 'routed-port'; iface: string }
   | { kind: 'ntp-master' }
+  | { kind: 'trunk-allowed'; iface: string; vlan: number }
+  | { kind: 'channel-mode'; iface: string; mode: string }
+  | { kind: 'ipv6-routing' }
+  | { kind: 'ospf-passive'; iface: string; passive: boolean }
+  | { kind: 'ospf-hello'; iface: string; hello: number; dead: number }
+  | { kind: 'iface-usable'; iface: string }
+  | { kind: 'acl-first'; acl: string; includes: string }
+  | { kind: 'no-nat'; iface: string }
 
 export interface LabDeviceInit {
   name: string
@@ -194,6 +205,21 @@ export interface Lab {
   mode?: 'cli' | 'json'
   jsonPrompt?: string
   jsonAnswer?: string
+  kind?: 'build' | 'troubleshoot'
+  initial?: { device: string; lines: string[] }[]
+  seed?: { device: string; errDisabled?: string[] }[]
+}
+
+export interface PacketTracerGuide {
+  id: string
+  labId: string
+  title: string
+  domain: DomainId
+  topology: string
+  addressing: { device: string; iface: string; address: string; notes?: string }[]
+  packetTracer: string[]
+  verify: string[]
+  cml: string[]
 }
 
 export interface StudyPlan {

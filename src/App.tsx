@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Diagram, Topology } from './components/Diagrams'
 import { Terminal } from './components/Terminal'
@@ -6,19 +6,30 @@ import { blueprint, domains } from './data/blueprint'
 import { flashcards } from './data/flashcards'
 import { labById, labs } from './data/labs'
 import { lessonById, lessons, nextLesson, prevLesson } from './data/lessons'
-import { buildExam, questionBank } from './data/questions'
 import { cheatsheets, glossary, studyPlans } from './data/reference'
-import { createDevice, createSession, type Session } from './lib/cli'
+import { stats } from './data/stats'
+import { distractorReasons } from './data/distractors'
+import { type Session } from './lib/cli'
+import { bootLabSessions, syncLabNeighbors } from './lib/labBoot'
 import { evaluateCheck } from './lib/labCheck'
 import { domainReadiness, markLab, markLesson, overallReadiness, recordQuiz, reviewCard } from './lib/progress'
 import { answersMatch, generateSubnetProblem, type SubnetProblem } from './lib/subnet'
 import { useProgress } from './state'
-import type { Block, ExamQuestion, QuizItem } from './types'
+import type { Block, QuizItem } from './types'
+
+const BankPage = lazy(() => import('./pages/PracticeModes').then((mod) => ({ default: mod.BankPage })))
+const ExamPage = lazy(() => import('./pages/PracticeModes').then((mod) => ({ default: mod.ExamPage })))
+const SimPage = lazy(() => import('./pages/PracticeModes').then((mod) => ({ default: mod.SimPage })))
+const DrillPage = lazy(() => import('./pages/PracticeModes').then((mod) => ({ default: mod.DrillPage })))
+const SpeedPage = lazy(() => import('./pages/PracticeModes').then((mod) => ({ default: mod.SpeedPage })))
+const GuidesPage = lazy(() => import('./pages/Guides').then((mod) => ({ default: mod.GuidesPage })))
+const GuidePage = lazy(() => import('./pages/Guides').then((mod) => ({ default: mod.GuidePage })))
 
 const nav = [
   ['/', 'Home'],
   ['/learn', 'Learn'],
   ['/labs', 'Labs'],
+  ['/guides', 'PT guides'],
   ['/practice', 'Practice'],
   ['/dashboard', 'Dashboard'],
   ['/planner', 'Planner'],
@@ -40,6 +51,7 @@ export default function App() {
       '/learn': 'Learning path · CCNA Mastery',
       '/labs': 'Labs · CCNA Mastery',
       '/practice': 'Practice · CCNA Mastery',
+      '/guides': 'Packet Tracer guides · CCNA Mastery',
       '/dashboard': 'Readiness · CCNA Mastery',
       '/planner': 'Planner · CCNA Mastery',
       '/glossary': 'Glossary · CCNA Mastery',
@@ -106,16 +118,23 @@ export default function App() {
           </button>
         </div>
         <div className="page" key={location.pathname}>
+          <Suspense fallback={<p className="card">Loading…</p>}>
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/learn" element={<Learn />} />
             <Route path="/learn/:id" element={<LessonPage />} />
             <Route path="/labs" element={<Labs />} />
             <Route path="/labs/:id" element={<LabRoute />} />
+            <Route path="/guides" element={<GuidesPage />} />
+            <Route path="/guides/:labId" element={<GuidePage />} />
             <Route path="/practice" element={<Practice />} />
+            <Route path="/practice/bank" element={<BankPage />} />
             <Route path="/practice/subnet" element={<SubnetPage />} />
+            <Route path="/practice/speed" element={<SpeedPage />} />
             <Route path="/practice/flashcards" element={<FlashPage />} />
             <Route path="/practice/exam" element={<ExamPage />} />
+            <Route path="/practice/sim" element={<SimPage />} />
+            <Route path="/practice/drill" element={<DrillPage />} />
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/planner" element={<Planner />} />
             <Route path="/glossary" element={<GlossaryPage />} />
@@ -124,6 +143,7 @@ export default function App() {
             <Route path="/search" element={<SearchPage />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
+          </Suspense>
         </div>
       </div>
     </div>
@@ -137,10 +157,10 @@ function Home() {
         <div>
           <div className="kicker">Cisco CCNA 200-301</div>
           <h1>From first packet to exam day.</h1>
-          <p className="lede">A complete path through the current v1.1 blueprint, with labs, a Cisco IOS simulator, subnetting drills, and timed practice exams. A v2.0 bridge covers the February 3, 2027 refresh.</p>
+          <p className="lede">A mastery path through the current v1.1 blueprint, with break-fix labs, Packet Tracer guides, a large question bank, and an exam simulation. A v2.0 bridge covers the February 3, 2027 refresh.</p>
           <div className="row">
             <NavLink className="btn primary" to="/learn">Start the path</NavLink>
-            <NavLink className="btn" to="/practice/exam">Sit a practice exam</NavLink>
+            <NavLink className="btn" to="/practice/sim">Sit an exam simulation</NavLink>
             <NavLink className="btn" to="/labs">Open the labs</NavLink>
           </div>
         </div>
@@ -156,10 +176,10 @@ function Home() {
         ))}
       </div>
       <div className="grid cards" style={{ marginTop: 16 }}>
-        <div className="card"><h3>{lessons.length} lessons</h3><p className="muted">Every v1.1 topic, plus foundations and a v2.0 bridge.</p></div>
-        <div className="card"><h3>{labs.length} labs</h3><p className="muted">Guided IOS scenarios with automatic objective checks.</p></div>
-        <div className="card"><h3>{questionBank.length} questions</h3><p className="muted">Lesson quizzes plus a mixed exam bank with explanations.</p></div>
-        <div className="card"><h3>{flashcards.length} flashcards</h3><p className="muted">Spaced repetition for ports, timers, and exam facts.</p></div>
+        <div className="card"><h3>{stats.lessons} lessons</h3><p className="muted">Every v1.1 topic, plus foundations, Go deeper notes, and a v2.0 bridge.</p></div>
+        <div className="card"><h3>{stats.labs} labs</h3><p className="muted">{stats.troubleshootLabs} break-fix labs plus guided builds, with automatic checks.</p></div>
+        <div className="card"><h3>{stats.questions} questions</h3><p className="muted">Filter by domain and difficulty. Every item explains the answer and the distractors.</p></div>
+        <div className="card"><h3>{stats.guides} PT guides</h3><p className="muted">A Packet Tracer build and verification guide for every lab, with CML notes.</p></div>
       </div>
     </div>
   )
@@ -252,6 +272,13 @@ function BlockView({ block }: { block: Block }) {
   if (block.type === 'ol') return <ol>{block.items.map((item) => <li key={item}>{item}</li>)}</ol>
   if (block.type === 'note') return <div className={`note ${block.kind}`}><strong>{block.title ?? block.kind}</strong><p>{block.text}</p></div>
   if (block.type === 'cli') return <div><div className="muted">{block.title}</div><pre className="cli">{block.code}</pre></div>
+  if (block.type === 'deeper') return (
+    <section className="deeper">
+      <div className="kicker">Beyond the exam</div>
+      <h2>{block.title}</h2>
+      {block.blocks.map((child, index) => <BlockView key={index} block={child} />)}
+    </section>
+  )
   if (block.type === 'table') return (
     <div className="card" style={{ overflowX: 'auto' }}>
       {block.caption && <div className="muted">{block.caption}</div>}
@@ -261,6 +288,14 @@ function BlockView({ block }: { block: Block }) {
     </div>
   )
   return <Diagram id={block.id} caption={block.caption} />
+}
+
+function lessonExplain(item: QuizItem): string {
+  const reasons = distractorReasons[item.id]
+  if (!reasons) return item.explain
+  const chosen = new Set(item.multi && Array.isArray(item.answer) ? item.answer : [item.answer as number])
+  const wrong = item.choices.filter((_, index) => !chosen.has(index))
+  return `${item.explain} Distractors: ${wrong.map((choice, index) => `"${choice}" is wrong because ${reasons[index]}`).join(' ')}`
 }
 
 function Quiz({ items, onScore }: { items: QuizItem[]; onScore: (score: number) => void }) {
@@ -303,7 +338,7 @@ function Quiz({ items, onScore }: { items: QuizItem[]; onScore: (score: number) 
               </button>
             )
           })}
-          {done && <p className="muted">{item.explain}</p>}
+          {done && <p className="muted">{lessonExplain(item)}</p>}
         </div>
       ))}
       {!done ? (
@@ -317,12 +352,18 @@ function Quiz({ items, onScore }: { items: QuizItem[]; onScore: (score: number) 
 
 function Labs() {
   const { progress } = useProgress()
-  const domain = new URLSearchParams(useLocation().search).get('domain')
-  const list = domain ? labs.filter((lab) => lab.domain === domain) : labs
+  const params = new URLSearchParams(useLocation().search)
+  const domain = params.get('domain')
+  const kind = params.get('kind')
+  const list = labs.filter((lab) => (!domain || lab.domain === domain) && (!kind || lab.kind === kind))
   return (
     <div>
       <h1>Hands-on labs</h1>
-      <p className="lede">Each lab has a topology, a Cisco IOS CLI or a JSON/REST reading task, and automatic checks. Tab completes commands. ? lists help.</p>
+      <p className="lede">Build labs start clean. Break-fix labs start misconfigured: diagnose with show commands, then repair the fault. Each lab has a Packet Tracer guide. Tab completes commands. ? lists help.</p>
+      <div className="row">
+        <NavLink className="btn" to="/labs">All labs</NavLink>
+        <NavLink className="btn" to="/labs?kind=troubleshoot">Break-fix only</NavLink>
+      </div>
       <div className="row">
         <NavLink className="btn" to="/labs">All</NavLink>
         {domains.filter((d) => d.id !== 'bridge').map((d) => <NavLink key={d.id} className="btn" to={`/labs?domain=${d.id}`}>{d.name}</NavLink>)}
@@ -331,7 +372,7 @@ function Labs() {
       <div className="grid cards">
         {list.map((lab) => (
           <NavLink key={lab.id} to={`/labs/${lab.id}`} className="card">
-            <span className="pill">{lab.difficulty} · {lab.minutes} min</span>
+            <span className="pill">{lab.kind === 'troubleshoot' ? 'Break-fix' : 'Build'} · {lab.difficulty} · {lab.minutes} min</span>
             <h3>{lab.title}</h3>
             <p className="muted">{lab.summary}</p>
             {progress.completedLabs.includes(lab.id) && <span className="ok">Completed</span>}
@@ -351,9 +392,8 @@ function LabPage() {
   const { id = '' } = useParams()
   const lab = labById[id]
   const { setProgress } = useProgress()
-  const devices = useMemo(() => lab?.devices.map((d) => createDevice(d.name, d.kind, d.hostname ?? d.name)) ?? [], [lab])
-  const [sessions, setSessions] = useState<Record<string, Session>>(() => syncLabNeighbors(lab, Object.fromEntries(devices.map((d) => [d.name, createSession(d)]))))
-  const [active, setActive] = useState(devices[0]?.name ?? '')
+  const [sessions, setSessions] = useState<Record<string, Session>>(() => (lab ? bootLabSessions(lab) : {}))
+  const [active, setActive] = useState(lab?.devices[0]?.name ?? '')
   const [showSolution, setShowSolution] = useState(false)
   const [celebrate, setCelebrate] = useState(false)
   useEffect(() => {
@@ -373,9 +413,10 @@ function LabPage() {
   return (
     <div>
       {celebrate && <Confetti />}
-      <div className="kicker">{lab.difficulty} · {lab.minutes} min</div>
+      <div className="kicker">{lab.kind === 'troubleshoot' ? 'Break-fix' : 'Build'} · {lab.difficulty} · {lab.minutes} min</div>
       <h1>{lab.title}</h1>
       <p className="lede">{lab.scenario}</p>
+      <p><NavLink className="btn" to={`/guides/${lab.id}`}>Open the Packet Tracer and CML guide</NavLink></p>
       <div className="lab-grid">
         <div>
           <div className="card">
@@ -426,28 +467,6 @@ function LabPage() {
   )
 }
 
-function syncLabNeighbors(lab: typeof labById[string] | undefined, sessions: Record<string, Session>) {
-  if (!lab) return sessions
-  const next = Object.fromEntries(Object.entries(sessions).map(([name, session]) => [name, {
-    ...session,
-    device: { ...session.device, cdpNeighbors: [] as typeof session.device.cdpNeighbors, ospfNeighbors: [] as typeof session.device.ospfNeighbors },
-  }]))
-  for (const link of lab.links) {
-    const a = next[link.a]
-    const b = next[link.b]
-    if (!a || !b) continue
-    a.device.cdpNeighbors.push({ localIf: link.aIf, remoteId: b.device.hostname, remoteIf: link.bIf, platform: b.device.kind })
-    b.device.cdpNeighbors.push({ localIf: link.bIf, remoteId: a.device.hostname, remoteIf: link.aIf, platform: a.device.kind })
-    const aIf = a.device.interfaces[link.aIf] ?? Object.values(a.device.interfaces).find((iface) => iface.name.toLowerCase() === link.aIf.toLowerCase())
-    const bIf = b.device.interfaces[link.bIf] ?? Object.values(b.device.interfaces).find((iface) => iface.name.toLowerCase() === link.bIf.toLowerCase())
-    if (a.device.ospf && b.device.ospf && aIf?.ip && bIf?.ip && !aIf.shutdown && !bIf.shutdown) {
-      a.device.ospfNeighbors.push({ rid: b.device.ospf.rid ?? bIf.ip, address: bIf.ip, iface: aIf.name, state: 'FULL/  -' })
-      b.device.ospfNeighbors.push({ rid: a.device.ospf.rid ?? aIf.ip, address: aIf.ip, iface: bIf.name, state: 'FULL/  -' })
-    }
-  }
-  return next
-}
-
 function layoutNodes(deviceNames: string[], links: { a: string; b: string }[]) {
   const ids = [...new Set([...deviceNames, ...links.flatMap((link) => [link.a, link.b])])]
   const hub = deviceNames[0] ?? ids[0]
@@ -483,7 +502,7 @@ function JsonLab({ lab }: { lab: NonNullable<typeof labById[string]> }) {
         onSubmit={(event) => {
           event.preventDefault()
           const ok = answer.trim().toLowerCase() === expected
-          setResult(ok ? 'Correct. The hostname is R1, the first interface is Gi0/0, and Gi0/1 is disabled.' : 'Not yet. Read each key and the first array element, then try again.')
+          setResult(ok ? 'Correct. The answer matches the payload.' : 'Not yet. Read each key in the payload, then try again.')
           if (ok) setProgress((prev) => markLab(prev, lab.id))
         }}
       >
@@ -500,9 +519,13 @@ function Practice() {
     <div>
       <h1>Practice</h1>
       <div className="grid cards">
+        <NavLink className="card" to="/practice/bank"><h3>Question bank</h3><p className="muted">Filter by domain and difficulty. Each explanation covers the answer and the distractors.</p></NavLink>
         <NavLink className="card" to="/practice/subnet"><h3>Subnetting trainer</h3><p className="muted">Unlimited generated problems with explanations.</p></NavLink>
+        <NavLink className="card" to="/practice/speed"><h3>Subnetting speed-run</h3><p className="muted">10 timed problems with a pace verdict.</p></NavLink>
         <NavLink className="card" to="/practice/flashcards"><h3>Flashcards</h3><p className="muted">Spaced repetition for exam facts.</p></NavLink>
         <NavLink className="card" to="/practice/exam"><h3>Timed practice exam</h3><p className="muted">50 questions in CCNA domain weights, 120 minutes.</p></NavLink>
+        <NavLink className="card" to="/practice/sim"><h3>Exam simulation</h3><p className="muted">100 blueprint-weighted questions and a readiness verdict.</p></NavLink>
+        <NavLink className="card" to="/practice/drill"><h3>Weak-area drill</h3><p className="muted">20 questions from your lowest domains.</p></NavLink>
       </div>
     </div>
   )
@@ -573,200 +596,6 @@ function FlashPage() {
       </div>
     </div>
   )
-}
-
-function ExamPage() {
-  const { setProgress } = useProgress()
-  const [exam, setExam] = useState<ExamQuestion[] | null>(null)
-  const [index, setIndex] = useState(0)
-  const [answers, setAnswers] = useState<Record<string, unknown>>({})
-  const [left, setLeft] = useState(120 * 60)
-  const [done, setDone] = useState(false)
-
-  const finish = () => {
-    if (!exam || done) return
-    const scored = exam.map((q) => ({ q, ok: grade(q, answers[q.id]) }))
-    const score = scored.filter((s) => s.ok).length
-    const domainScores: Record<string, number> = {}
-    for (const domain of domains.filter((d) => d.id !== 'bridge')) {
-      const subset = scored.filter((s) => s.q.domain === domain.id)
-      domainScores[domain.id] = subset.length ? subset.filter((s) => s.ok).length / subset.length : 0
-    }
-    setProgress((prev) => ({
-      ...prev,
-      examScores: [...prev.examScores, { id: `exam-${Date.now()}`, score, total: exam.length, at: Date.now(), domainScores }],
-    }))
-    setDone(true)
-  }
-
-  useEffect(() => {
-    if (!exam || done) return
-    const id = window.setInterval(() => {
-      setLeft((n) => (n <= 1 ? 0 : n - 1))
-    }, 1000)
-    return () => window.clearInterval(id)
-  }, [exam, done])
-
-  useEffect(() => {
-    if (exam && !done && left === 0) finish()
-  }, [left, exam, done])
-
-  if (!exam) {
-    return (
-      <div className="card">
-        <h1>Practice exam</h1>
-        <p>50 questions weighted like CCNA 200-301 v1.1. You have 120 minutes. Multiple choice, multi-select, ordering, matching, and simlets are included.</p>
-        <button className="btn primary" onClick={() => { setExam(buildExam(50)); setAnswers({}); setIndex(0); setDone(false); setLeft(120 * 60) }}>Start exam</button>
-      </div>
-    )
-  }
-
-  const question = exam[index]
-
-  if (done) {
-    const score = exam.filter((q) => grade(q, answers[q.id])).length
-    return (
-      <div>
-        <h1>Exam review</h1>
-        <p className="lede">{score} / {exam.length} · {Math.round((score / exam.length) * 100)}%</p>
-        {exam.map((q) => (
-          <div key={q.id} className="card">
-            <strong>{q.prompt}</strong>
-            <p className={grade(q, answers[q.id]) ? 'ok' : 'bad'}>{grade(q, answers[q.id]) ? 'Correct' : 'Incorrect'}</p>
-            <p className="muted">Your answer: {describeAnswer(q, answers[q.id])}</p>
-            <p className="muted">Correct answer: {describeAnswer(q, correctValue(q))}</p>
-            <p className="muted">{q.explain}</p>
-          </div>
-        ))}
-      </div>
-    )
-  }
-
-  return (
-    <div className="card">
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <span>Question {index + 1} of {exam.length}</span>
-        <span className="mono">{formatTime(left)}</span>
-      </div>
-      <h2>{question.prompt}</h2>
-      {question.exhibit && <pre className="cli">{question.exhibit}</pre>}
-      <QuestionInput question={question} value={answers[question.id]} onChange={(value) => setAnswers((prev) => ({ ...prev, [question.id]: value }))} />
-      <div className="row">
-        <button className="btn" disabled={index === 0} onClick={() => setIndex((v) => v - 1)}>Back</button>
-        {index < exam.length - 1 && (
-          <button className="btn primary" onClick={() => setIndex((v) => v + 1)}>Next</button>
-        )}
-        <button className="btn" onClick={finish}>Submit exam</button>
-      </div>
-    </div>
-  )
-}
-
-function QuestionInput({ question, value, onChange }: { question: ExamQuestion; value: unknown; onChange: (value: unknown) => void }) {
-  if (question.kind === 'order' && question.orderItems) {
-    const order = (value as number[] | undefined) ?? question.orderItems.map((_, i) => i)
-    return (
-      <div>
-        {order.map((itemIndex, position) => (
-          <div key={itemIndex} className="order-row">
-            <span className="choice">{position + 1}. {question.orderItems![itemIndex]}</span>
-            <button className="btn" onClick={() => onChange(move(order, position, -1))}>Up</button>
-            <button className="btn" onClick={() => onChange(move(order, position, 1))}>Down</button>
-          </div>
-        ))}
-      </div>
-    )
-  }
-  if (question.kind === 'match' && question.matchLeft && question.matchRight) {
-    const current = (value as number[] | undefined) ?? question.matchLeft.map(() => -1)
-    return (
-      <div>
-        {question.matchLeft.map((left, i) => (
-          <label key={left} className="row">
-            <span>{left}</span>
-            <select value={current[i]} onChange={(e) => {
-              const next = [...current]
-              next[i] = Number(e.target.value)
-              onChange(next)
-            }}>
-              <option value={-1}>Choose…</option>
-              {question.matchRight!.map((right, idx) => <option key={right} value={idx}>{right}</option>)}
-            </select>
-          </label>
-        ))}
-      </div>
-    )
-  }
-  const selected = question.kind === 'multi' ? ((value as number[] | undefined) ?? []) : value
-  return (
-    <div>
-      {question.choices?.map((choice, index) => {
-        const active = question.kind === 'multi' ? (selected as number[]).includes(index) : selected === index
-        return (
-          <button
-            key={choice}
-            className={`choice ${active ? 'selected' : ''}`}
-            onClick={() => {
-              if (question.kind === 'multi') {
-                const set = new Set(selected as number[])
-                if (set.has(index)) set.delete(index)
-                else set.add(index)
-                onChange([...set].sort())
-              } else onChange(index)
-            }}
-          >
-            {choice}
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
-function correctValue(question: ExamQuestion): unknown {
-  if (question.kind === 'order') return question.orderAnswer
-  if (question.kind === 'match') return question.matchAnswer
-  return question.answer
-}
-
-function describeAnswer(question: ExamQuestion, value: unknown): string {
-  if (value === undefined || value === null) return 'No answer'
-  if (question.kind === 'order' && question.orderItems && Array.isArray(value)) {
-    return value.map((index) => question.orderItems![index as number]).join(' → ')
-  }
-  if (question.kind === 'match' && question.matchLeft && question.matchRight && Array.isArray(value)) {
-    return question.matchLeft.map((left, index) => {
-      const rightIndex = value[index] as number
-      const right = rightIndex >= 0 ? question.matchRight![rightIndex] : 'unanswered'
-      return `${left} = ${right}`
-    }).join('; ')
-  }
-  if (question.kind === 'multi' && question.choices && Array.isArray(value)) {
-    return value.length ? value.map((index) => question.choices![index as number]).join(', ') : 'No answer'
-  }
-  if (typeof value === 'number' && question.choices) return question.choices[value] ?? 'No answer'
-  return 'No answer'
-}
-
-function grade(question: ExamQuestion, value: unknown): boolean {
-  if (question.kind === 'order') return JSON.stringify(value ?? question.orderItems?.map((_, i) => i)) === JSON.stringify(question.orderAnswer)
-  if (question.kind === 'match') return Array.isArray(value) && JSON.stringify(value) === JSON.stringify(question.matchAnswer)
-  if (question.kind === 'multi') return JSON.stringify(value ?? []) === JSON.stringify([...(question.answer as number[])].sort())
-  return value === question.answer
-}
-
-function move(order: number[], index: number, dir: number) {
-  const next = [...order]
-  const target = index + dir
-  if (target < 0 || target >= next.length) return next
-  ;[next[index], next[target]] = [next[target], next[index]]
-  return next
-}
-
-function formatTime(total: number) {
-  const m = Math.floor(total / 60)
-  const s = total % 60
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
 function Dashboard() {
