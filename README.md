@@ -5,8 +5,10 @@ A static study site for Cisco CCNA 200-301.
 - Current exam: **v1.1**, last test date February 2, 2027
 - Bridge lessons for **v2.0**, first test date February 3, 2027
 - Lessons for every v1.1 blueprint topic, including the published subtopics
-- Guided labs with a simulated Cisco IOS CLI and automatic objective checks
-- Subnetting trainer, spaced-repetition flashcards, and timed practice exams
+- Guided labs and break-fix labs with a simulated Cisco IOS CLI and automatic objective checks
+- A Packet Tracer and CML guide for every lab
+- A 1,000+ question bank with domain and difficulty filters, a weak-area drill, a timed subnetting speed-run, and a blueprint-weighted exam simulation
+- Go deeper notes, marked beyond the exam, on STP, OSPF, subnetting, ACLs, QoS, wireless RF, and automation
 - Local progress tracking, readiness dashboard, glossary, cheat sheets, and 30/60/90-day plans
 
 The production build is fully static. Client-side routes use hash URLs such as `/#/learn/ospf`, so a refresh on GitHub Pages does not 404. `404.html` also rewrites an old path URL into the matching hash route.
