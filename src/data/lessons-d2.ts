@@ -1,0 +1,263 @@
+import type { Lesson } from '../types'
+import { cli, diagram, h, L, note, p, q, table, ul } from './kit'
+
+export const domain2Lessons: Lesson[] = [
+  L({
+    id: 'vlans', domain: 'access', topics: ['2.1'], title: 'VLANs, access ports, and voice VLANs', level: 'intermediate', minutes: 18,
+    summary: 'Create normal-range VLANs, assign access ports, and separate data from voice.',
+    objectives: ['Create and name VLANs 1-1005', 'Configure data and voice access ports', 'Explain the default VLAN'],
+    blocks: [
+      p('A VLAN is a Layer 2 broadcast domain. Hosts in different VLANs cannot talk without a router or Layer 3 switch, even if they share a physical switch. Normal-range VLANs are 1 through 1005. VLAN 1 is the default VLAN: every port starts there. On a factory-default switch, management and several control protocols also use VLAN 1, which is why production designs move user traffic off it.'),
+      cli('SW1(config)# vlan 10\nSW1(config-vlan)# name SALES\nSW1(config-vlan)# vlan 20\nSW1(config-vlan)# name VOICE\nSW1(config-vlan)# exit\nSW1(config)# interface gi0/2\nSW1(config-if)# switchport mode access\nSW1(config-if)# switchport access vlan 10\nSW1(config-if)# switchport voice vlan 20\nSW1# show vlan brief', 'Data and voice on one access port'),
+      p('A phone usually tags voice frames with the voice VLAN. The PC behind the phone sends untagged data frames, which the switch places in the access VLAN. Do not put user data in VLAN 1 on a production design. Shut down unused ports and move them to an unused VLAN.'),
+      note('exam', 'Creating a VLAN and assigning a port are separate steps. If the VLAN does not exist, many switches create it when you assign the access VLAN, but you should still verify with show vlan brief.'),
+    ],
+    takeaways: ['VLAN = broadcast domain.', 'Access ports carry one data VLAN, plus an optional voice VLAN.', 'VLAN 1 is the default and should not carry user traffic.'],
+    traps: [
+      { trap: 'Hosts in VLAN 10 and VLAN 20 on the same switch can ping each other directly.', reality: 'They need inter-VLAN routing.' },
+      { trap: 'Voice VLAN frames are untagged like PC data.', reality: 'The phone typically tags voice traffic.' },
+    ],
+    quiz: [
+      q('d2-1', 'What is the default VLAN on a Cisco switch?', ['VLAN 0', 'VLAN 1', 'VLAN 10', 'VLAN 1002'], 1, 'VLAN 1 is the default VLAN.'),
+      q('d2-2', 'Which command assigns an access port to VLAN 10?', ['switchport mode trunk', 'switchport access vlan 10', 'vlan 10', 'ip address 10.0.0.1'], 1, 'switchport access vlan 10 places the access port in VLAN 10.'),
+      q('d2-3', 'Why configure a voice VLAN on a phone port?', ['To disable CDP', 'To separate voice traffic from the PC data VLAN', 'To create a trunk to the PC', 'To replace DHCP'], 1, 'Voice and data can share a port while remaining in different VLANs.'),
+    ],
+    labId: 'lab-vlans',
+  }),
+  L({
+    id: 'trunks', domain: 'access', topics: ['2.2'], title: 'Trunks, 802.1Q, and the native VLAN', level: 'intermediate', minutes: 16,
+    summary: 'Carry multiple VLANs across a link and keep the native VLAN consistent.',
+    objectives: ['Configure an 802.1Q trunk', 'Explain tagged versus native VLAN traffic', 'Verify with show interfaces trunk'],
+    blocks: [
+      diagram('vlan-trunk', 'Access ports are untagged; the trunk tags frames with 802.1Q VLAN IDs.'),
+      p('A trunk carries many VLANs between switches, or between a switch and a router-on-a-stick. 802.1Q inserts a 4-byte tag that includes the VLAN ID. Frames in the native VLAN are sent untagged. Both ends of the trunk must agree on the native VLAN. Cisco’s historical default native VLAN is 1; a safer design uses an unused VLAN such as 999.'),
+      cli('SW1(config)# interface gi0/1\nSW1(config-if)# switchport trunk encapsulation dot1q\nSW1(config-if)# switchport mode trunk\nSW1(config-if)# switchport trunk native vlan 999\nSW1(config-if)# switchport trunk allowed vlan 10,20,999\nSW1# show interfaces trunk', 'Configure and verify a trunk'),
+      p('On many current switches the encapsulation command is unnecessary because only 802.1Q is supported. DTP can negotiate a trunk if one side is dynamic. For predictable labs and exams, set switchport mode trunk explicitly and disable negotiation with switchport nonegotiate when the design calls for it.'),
+      note('warn', 'A native VLAN mismatch can leak traffic between VLANs and causes CDP to complain. Both ends must match.'),
+    ],
+    takeaways: ['802.1Q tags VLAN IDs on trunks.', 'Native VLAN frames are untagged.', 'Verify allowed VLANs and native VLAN on both ends.'],
+    traps: [
+      { trap: 'Every frame on a trunk is tagged.', reality: 'Native VLAN frames are untagged.' },
+      { trap: 'An access port and a trunk port are the same.', reality: 'Access ports belong to one data VLAN. Trunks carry multiple VLANs.' },
+    ],
+    quiz: [
+      q('d2-4', 'Which protocol tags VLANs on a modern Cisco trunk?', ['ISL only', '802.1Q', 'VTP', 'LACP'], 1, '802.1Q is the standard trunk tagging protocol.'),
+      q('d2-5', 'What is special about the native VLAN on an 802.1Q trunk?', ['It is always VLAN 10', 'Its frames are sent untagged', 'It cannot be changed', 'It disables STP'], 1, 'Native VLAN traffic is untagged.'),
+      q('d2-6', 'Which command verifies trunk status and native VLAN?', ['show vlan brief', 'show interfaces trunk', 'show ip route', 'show mac address-table'], 1, 'show interfaces trunk lists trunks, native VLAN, and allowed VLANs.'),
+    ],
+    labId: 'lab-trunk',
+  }),
+  L({
+    id: 'intervlan', domain: 'access', topics: ['2.1'], title: 'Inter-VLAN routing', level: 'intermediate', minutes: 18,
+    summary: 'Router-on-a-stick, SVIs, and routed ports that let VLANs communicate.',
+    objectives: ['Configure router-on-a-stick subinterfaces', 'Configure SVIs on a Layer 3 switch', 'Verify inter-VLAN reachability'],
+    blocks: [
+      h('Router-on-a-stick'),
+      p('One router interface connects to a switch trunk. Each VLAN gets a subinterface with encapsulation dot1Q and an IP address that becomes the hosts’ default gateway.'),
+      cli('R1(config)# interface g0/0.10\nR1(config-subif)# encapsulation dot1Q 10\nR1(config-subif)# ip address 192.168.10.1 255.255.255.0\nR1(config)# interface g0/0.20\nR1(config-subif)# encapsulation dot1Q 20\nR1(config-subif)# ip address 192.168.20.1 255.255.255.0\nR1(config)# interface g0/0\nR1(config-if)# no shutdown', 'Router-on-a-stick'),
+      h('SVI on a Layer 3 switch'),
+      cli('SW1(config)# ip routing\nSW1(config)# interface vlan 10\nSW1(config-if)# ip address 192.168.10.1 255.255.255.0\nSW1(config-if)# no shutdown\nSW1(config)# interface vlan 20\nSW1(config-if)# ip address 192.168.20.1 255.255.255.0\nSW1(config-if)# no shutdown', 'SVI inter-VLAN routing'),
+      p('An SVI comes up when the VLAN exists and at least one access or trunk port in that VLAN is up. A routed port is a switch port with no switchport, used like a router interface toward another Layer 3 device.'),
+      note('exam', 'The host default gateway must be the router subinterface or SVI address in the host’s own subnet.'),
+    ],
+    takeaways: ['Inter-VLAN traffic must be routed.', 'ROAS uses subinterfaces and 802.1Q.', 'SVIs need ip routing on a multilayer switch.'],
+    traps: [
+      { trap: 'Creating VLAN 10 automatically creates a working SVI.', reality: 'You must create interface vlan 10, address it, and bring it up.' },
+      { trap: 'The physical router interface on a ROAS trunk needs an IP address.', reality: 'The subinterfaces hold the gateway addresses. The physical interface is usually just no shutdown.' },
+    ],
+    quiz: [
+      q('d2-7', 'Which command tags subinterface traffic for VLAN 10?', ['switchport access vlan 10', 'encapsulation dot1Q 10', 'vlan 10', 'ip routing'], 1, 'encapsulation dot1Q 10 associates the subinterface with VLAN 10.'),
+      q('d2-8', 'What must be enabled before a Layer 3 switch routes between SVIs?', ['DTP', 'ip routing', 'NAT', 'VTP server mode'], 1, 'ip routing enables Layer 3 forwarding on the switch.'),
+      q('d2-9', 'Where should a PC in VLAN 10 point its default gateway in a ROAS design?', ['The switch management IP in VLAN 1', 'The router subinterface address for VLAN 10', 'The trunk native VLAN', 'Any address in VLAN 20'], 1, 'The gateway is the Layer 3 address in the host VLAN.'),
+    ],
+    labId: 'lab-roas',
+  }),
+  L({
+    id: 'discovery', domain: 'access', topics: ['2.3'], title: 'CDP and LLDP', level: 'beginner', minutes: 12,
+    summary: 'Discover directly connected neighbors and verify cabling against the diagram.',
+    objectives: ['Enable and disable CDP and LLDP', 'Read neighbor output', 'Use discovery for documentation checks'],
+    blocks: [
+      p('CDP is Cisco proprietary and enabled by default on Cisco devices. LLDP is the IEEE standard and is often disabled until you run lldp run. Both advertise device ID, local and remote ports, platform, and capabilities. They run on the local link and do not cross a router as a discovery protocol for the far side of the routed hop in the same way a management tool would.'),
+      cli('SW1# show cdp neighbors\nSW1# show cdp neighbors detail\nSW1(config)# lldp run\nSW1# show lldp neighbors\nSW1(config)# no cdp run\nSW1(config-if)# no cdp enable', 'Verify and control discovery'),
+      p('Use neighbor output to confirm that Gi0/1 really connects to R1 Gi0/0. If the diagram and the neighbor table disagree, trust the live output and fix the documentation or the cable. Disable CDP on ports that face untrusted networks if the security policy requires it.'),
+      note('exam', 'show cdp neighbors lists the local interface and the remote port ID. Detail adds IP address and IOS version.'),
+    ],
+    takeaways: ['CDP is on by default; LLDP usually needs lldp run.', 'Neighbor tables verify physical connectivity.', 'Disable discovery on untrusted edges when required.'],
+    traps: [
+      { trap: 'LLDP is enabled by default on every Cisco switch.', reality: 'CDP is the one enabled by default. LLDP usually needs to be turned on.' },
+      { trap: 'CDP is a routing protocol.', reality: 'CDP is a Layer 2 discovery protocol.' },
+    ],
+    quiz: [
+      q('d2-10', 'Which discovery protocol is Cisco proprietary?', ['LLDP', 'CDP', 'LACP', 'OSPF'], 1, 'CDP is Cisco Discovery Protocol.'),
+      q('d2-11', 'Which command enables LLDP globally?', ['cdp run', 'lldp run', 'lldp enable only on VLAN 1', 'ip routing'], 1, 'lldp run enables LLDP globally.'),
+      q('d2-12', 'What is the best use of show cdp neighbors detail during troubleshooting?', ['To compute a subnet mask', 'To confirm the connected device and port', 'To elect an OSPF DR', 'To encrypt a WLAN'], 1, 'Neighbor detail confirms who is on the other end of the link.'),
+    ],
+    labId: 'lab-discovery',
+  }),
+  L({
+    id: 'etherchannel', domain: 'access', topics: ['2.4'], title: 'EtherChannel with LACP', level: 'advanced', minutes: 16,
+    summary: 'Bundle links into one logical port-channel at Layer 2 or Layer 3.',
+    objectives: ['Configure LACP active mode', 'Match member port settings', 'Verify with show etherchannel summary'],
+    blocks: [
+      p('EtherChannel treats two to eight physical links as one logical interface. STP sees one link, so the bundle can forward instead of blocking redundant cables. LACP is the standards-based negotiation protocol. PAgP is Cisco proprietary. For LACP, at least one side must be active; active/active and active/passive both form a channel. Passive/passive does not.'),
+      cli('SW1(config)# interface range gi0/1 - 2\nSW1(config-if-range)# channel-group 1 mode active\nSW1(config-if-range)# exit\nSW1(config)# interface port-channel 1\nSW1(config-if)# switchport mode trunk\nSW1# show etherchannel summary', 'Layer 2 LACP trunk'),
+      p('Member ports must match: speed, duplex, access versus trunk, native VLAN, allowed VLANs, and trunk mode. Configure the Port-channel interface, not only the members. A Layer 3 EtherChannel uses no switchport and an IP address on the port-channel.'),
+      note('exam', 'In show etherchannel summary, SU means Layer 2 in use, RU means Layer 3 in use, and P means the port is bundled.'),
+    ],
+    takeaways: ['LACP active forms a channel with active or passive.', 'Member settings must match.', 'STP treats the bundle as one link.'],
+    traps: [
+      { trap: 'LACP passive/passive forms a channel.', reality: 'At least one side must be active.' },
+      { trap: 'Different allowed VLAN lists on member ports are fine.', reality: 'Mismatched member settings prevent a healthy bundle.' },
+    ],
+    quiz: [
+      q('d2-13', 'Which LACP mode combination will not form a channel?', ['active/active', 'active/passive', 'passive/passive', 'active on both ends'], 2, 'Passive/passive never starts negotiation.'),
+      q('d2-14', 'What does STP see when two links are bundled?', ['Two separate links', 'One logical link', 'A routed port only', 'A disabled VLAN'], 1, 'STP treats the EtherChannel as one link.'),
+      q('d2-15', 'Which command verifies that member ports are bundled?', ['show vlan brief', 'show etherchannel summary', 'show ip ospf neighbor', 'show standby'], 1, 'show etherchannel summary shows group, protocol, and port flags.'),
+    ],
+    labId: 'lab-etherchannel',
+  }),
+  L({
+    id: 'stp', domain: 'access', topics: ['2.5'], title: 'Rapid PVST+ roles, states, and protections', level: 'advanced', minutes: 20,
+    summary: 'Root bridge election, port roles, PortFast, and the guard features that protect the edge.',
+    objectives: ['Identify root bridge, root port, designated, and alternate ports', 'Explain Rapid PVST+ states', 'Configure PortFast, BPDU Guard, Root Guard, Loop Guard, and BPDU Filter'],
+    blocks: [
+      diagram('stp-roles', 'The root bridge has only designated ports. Every other switch has one root port toward the root.'),
+      p('Rapid PVST+ runs one spanning-tree instance per VLAN. The root bridge is the switch with the lowest bridge ID: priority plus VLAN, then MAC. Cisco priority is a multiple of 4096; the default is 32768. The root port is the best path to the root. Designated ports forward for a segment. Alternate ports discard and wait as backups.'),
+      table(['RSTP state', 'Forwards data?', 'Learns MACs?'], [
+        ['Discarding', 'No', 'No'],
+        ['Learning', 'No', 'Yes'],
+        ['Forwarding', 'Yes', 'Yes'],
+      ]),
+      cli('SW1(config)# spanning-tree mode rapid-pvst\nSW1(config)# spanning-tree vlan 10 root primary\nSW2(config)# spanning-tree vlan 10 root secondary\nSW1(config)# interface gi0/3\nSW1(config-if)# spanning-tree portfast\nSW1(config-if)# spanning-tree bpduguard enable\nSW1# show spanning-tree vlan 10', 'Root, PortFast, and BPDU Guard'),
+      ul([
+        'PortFast immediately forwards on an access port that connects to an endpoint.',
+        'BPDU Guard err-disables a PortFast port if a BPDU arrives.',
+        'BPDU Filter stops BPDUs on a port; use it carefully because it can create loops.',
+        'Root Guard prevents a downstream switch from becoming root on that port.',
+        'Loop Guard protects against a unidirectional link that stops receiving BPDUs.',
+      ]),
+      note('exam', 'PortFast belongs on access ports to hosts, not on switch-to-switch trunks.'),
+    ],
+    takeaways: ['Lowest bridge ID wins root.', 'Each non-root switch has one root port.', 'PortFast plus BPDU Guard is the standard access-edge pair.'],
+    traps: [
+      { trap: 'The root bridge has a root port.', reality: 'The root bridge has only designated ports.' },
+      { trap: 'PortFast disables spanning tree on the whole switch.', reality: 'PortFast affects the selected port and is meant for endpoints.' },
+    ],
+    quiz: [
+      q('d2-16', 'Which value is compared first in root bridge election?', ['Highest MAC', 'Lowest bridge priority', 'Highest IP address', 'Lowest port number only'], 1, 'The lowest bridge ID wins, and priority is compared before MAC.'),
+      q('d2-17', 'Which feature err-disables a port when a BPDU is received?', ['PortFast', 'BPDU Guard', 'Root Guard', 'EtherChannel'], 1, 'BPDU Guard shuts the port if a BPDU arrives.'),
+      q('d2-18', 'How many root ports does a non-root switch have?', ['Zero', 'One', 'Two', 'One per VLAN only on the root'], 1, 'Each non-root switch selects one root port per spanning-tree instance.'),
+    ],
+    labId: 'lab-stp',
+  }),
+  L({
+    id: 'wlan-arch', domain: 'access', topics: ['2.6'], title: 'Cisco wireless architectures and AP modes', level: 'intermediate', minutes: 14,
+    summary: 'Autonomous versus controller-based APs, and the modes an AP can run.',
+    objectives: ['Compare autonomous and lightweight architectures', 'Describe split-MAC', 'Recognize common AP modes'],
+    blocks: [
+      p('An autonomous AP is configured by itself and bridges clients locally. A lightweight AP joins a wireless LAN controller. In the split-MAC model, the AP handles real-time RF work such as beacons and encryption, while the controller handles client association policy, roaming decisions, and WLAN configuration.'),
+      table(['AP mode', 'Purpose'], [
+        ['Local', 'Normal client service; CAPWAP tunnel to the WLC'],
+        ['FlexConnect', 'Branch AP that can switch locally if the WAN to the WLC fails'],
+        ['Monitor', 'Dedicated sensor for IDS and RF; does not serve clients'],
+        ['Sniffer', 'Captures frames for analysis'],
+        ['Rogue detector', 'Listens on the wired side for rogue MAC addresses'],
+        ['Bridge / mesh', 'Connects buildings or extends coverage wirelessly'],
+        ['SE-Connect', 'Spectrum analysis with CleanAir tools'],
+      ]),
+      p('Cloud-managed APs move the controller function into a dashboard. The AP still needs a wired uplink, an IP address, and a way to reach the management plane.'),
+      note('exam', 'Lightweight APs use CAPWAP to the controller. Client data may be tunneled centrally or switched locally, depending on the mode.'),
+    ],
+    takeaways: ['Autonomous APs are standalone.', 'Lightweight APs join a controller.', 'Local mode is the normal client-serving mode.'],
+    traps: [
+      { trap: 'A lightweight AP stores the full WLAN configuration and never needs a controller.', reality: 'It depends on the controller or cloud management plane.' },
+      { trap: 'Monitor mode serves clients and scans at the same time as its primary job.', reality: 'Monitor mode is a dedicated sensor and does not serve clients.' },
+    ],
+    quiz: [
+      q('d2-19', 'Which protocol do lightweight APs use to join a WLC?', ['OSPF', 'CAPWAP', 'LACP', 'VTP'], 1, 'CAPWAP tunnels control and, often, data to the WLC.'),
+      q('d2-20', 'Which AP mode can keep switching client traffic locally if the WAN to the controller fails?', ['Monitor', 'Sniffer', 'FlexConnect', 'Rogue detector'], 2, 'FlexConnect is designed for branch survivability.'),
+      q('d2-21', 'In split-MAC, which device usually handles client association policy?', ['The client only', 'The WLC', 'The DHCP server', 'The ISP router'], 1, 'The controller handles association and WLAN policy.'),
+    ],
+  }),
+  L({
+    id: 'wlan-cabling', domain: 'access', topics: ['2.7'], title: 'AP, WLC, and switch port connections', level: 'intermediate', minutes: 12,
+    summary: 'Access versus trunk uplinks, LAG to the controller, and how client VLANs reach the wired network.',
+    objectives: ['Choose access or trunk for an AP uplink', 'Describe WLC LAG', 'Map WLAN to VLAN'],
+    blocks: [
+      p('A lightweight AP in local mode usually connects to an access port. The AP management traffic and CAPWAP tunnel ride that VLAN. The controller then maps each WLAN to a VLAN on the wired side. If the AP is in FlexConnect and switches several WLANs locally, the AP uplink is a trunk so each WLAN can land in its VLAN.'),
+      p('A WLC connects to the campus with a distribution-system port. Link aggregation, or LAG, bundles those ports for redundancy and capacity. The switch side is an EtherChannel, typically mode on, because many controllers use static LAG rather than LACP. The controller ports and the switch ports must agree on trunking and allowed VLANs.'),
+      ul([
+        'AP access port: one management VLAN, local-mode tunnel to the WLC.',
+        'AP trunk: FlexConnect local switching for multiple WLAN VLANs.',
+        'WLC LAG: several physical ports, one logical connection to the switch.',
+      ]),
+      note('exam', 'Local-mode AP uplinks are access ports. FlexConnect local switching needs a trunk.'),
+    ],
+    takeaways: ['Match the AP uplink to the AP mode.', 'WLC connections use trunks and often LAG.', 'Each WLAN maps to a VLAN.'],
+    traps: [
+      { trap: 'Every AP must connect with a trunk.', reality: 'Local-mode APs commonly use access ports.' },
+      { trap: 'LAG on a WLC is the same configuration as LACP active on every platform.', reality: 'Many WLC designs use static LAG, mode on, toward the switch.' },
+    ],
+    quiz: [
+      q('d2-22', 'A local-mode AP is usually connected to which switch port type?', ['Trunk', 'Access', 'Routed port', 'SPAN destination only'], 1, 'Local-mode APs typically use an access port for management and CAPWAP.'),
+      q('d2-23', 'When does an AP uplink usually need to be a trunk?', ['When the AP is in monitor mode', 'When FlexConnect switches multiple WLAN VLANs locally', 'When CDP is disabled', 'When the SSID is hidden'], 1, 'Local switching of several WLANs requires a trunk.'),
+      q('d2-24', 'What is LAG on a WLC?', ['A routing protocol', 'Link aggregation of controller ports', 'A wireless channel', 'A type of ACL'], 1, 'LAG bundles WLC ports toward the switch.'),
+    ],
+  }),
+  L({
+    id: 'mgmt-access', domain: 'access', topics: ['2.8'], title: 'Device management access', level: 'intermediate', minutes: 14,
+    summary: 'Console, Telnet, SSH, HTTP, HTTPS, AAA, and cloud-managed access.',
+    objectives: ['Compare in-band and out-of-band management', 'Prefer SSH and HTTPS over cleartext', 'Place TACACS+ and RADIUS in the access path'],
+    blocks: [
+      table(['Method', 'Path', 'Security note'], [
+        ['Console', 'Out-of-band serial or USB', 'Physical access; works when the network is down'],
+        ['Telnet', 'In-band TCP 23', 'Cleartext; do not use on production networks'],
+        ['SSH', 'In-band TCP 22', 'Encrypted CLI; the CCNA standard'],
+        ['HTTP', 'In-band TCP 80', 'Cleartext GUI'],
+        ['HTTPS', 'In-band TCP 443', 'Encrypted GUI'],
+        ['TACACS+', 'AAA for device administration', 'Cisco-oriented; separates authentication, authorization, accounting'],
+        ['RADIUS', 'AAA, often for network access', 'Common for VPN and 802.1X'],
+        ['Cloud managed', 'Dashboard over the Internet', 'Devices call home; policy lives in the cloud'],
+      ]),
+      p('Out-of-band management uses a path that does not depend on the production data plane, such as console or a dedicated management VRF. In-band management uses the production network, so an ACL or a down link can lock you out. Always keep a console path for recovery.'),
+      note('exam', 'SSH replaces Telnet. HTTPS replaces HTTP. TACACS+ is the usual choice for device administration; RADIUS is common for user network access.'),
+    ],
+    takeaways: ['Console is the recovery path.', 'Use SSH and HTTPS.', 'AAA centralizes who can log in.'],
+    traps: [
+      { trap: 'Telnet is acceptable because the management VLAN is private.', reality: 'Telnet sends credentials in cleartext. Use SSH.' },
+      { trap: 'Cloud-managed devices need no IP connectivity.', reality: 'They must reach the cloud controller.' },
+    ],
+    quiz: [
+      q('d2-25', 'Which management method is out-of-band?', ['SSH', 'Telnet', 'Console', 'HTTPS'], 2, 'Console does not depend on the production IP network.'),
+      q('d2-26', 'Which protocol should replace Telnet for CLI access?', ['HTTP', 'SSH', 'TFTP', 'SNMPv1'], 1, 'SSH encrypts the session.'),
+      q('d2-27', 'Which AAA protocol is most associated with Cisco device administration?', ['RADIUS', 'TACACS+', 'LDAP only', 'Kerberos only'], 1, 'TACACS+ is widely used for device administration.'),
+    ],
+  }),
+  L({
+    id: 'wlc-gui', domain: 'access', topics: ['2.9'], title: 'Reading a WLC WLAN configuration', level: 'intermediate', minutes: 14,
+    summary: 'Interpret WLAN creation, security, QoS profiles, and advanced settings in the controller GUI.',
+    objectives: ['Identify the fields required to create a WLAN', 'Read security settings such as WPA2 PSK', 'Recognize QoS and advanced WLAN options'],
+    blocks: [
+      p('On a WLC, a WLAN is an SSID plus policy. The GUI General tab sets the profile name, SSID, and status. The Security tab chooses Layer 2 security: none, WPA+WPA2, or WPA3, and then PSK or 802.1X. For a CCNA WPA2 PSK WLAN you enable WPA2, choose PSK, and set the passphrase. The QoS tab selects a profile such as Platinum for voice, Gold for video, Silver for best effort, or Bronze for background.'),
+      table(['GUI area', 'What you verify'], [
+        ['General', 'SSID name, WLAN ID, enabled status, radio policy'],
+        ['Security', 'WPA2, AES, PSK or 802.1X, passphrase or AAA servers'],
+        ['QoS', 'Platinum/Gold/Silver/Bronze and WMM'],
+        ['Advanced', 'Client limits, DHCP required, peer-to-peer blocking, FlexConnect local switching'],
+        ['Interface / VLAN', 'Which wired VLAN the WLAN maps to'],
+      ]),
+      p('If clients associate but get no IP address, check the WLAN-to-VLAN mapping, the DHCP server, and whether the controller is set to require DHCP. If clients cannot join, check SSID, security mismatch, and whether the WLAN is enabled on the radios.'),
+      note('exam', 'WPA2 PSK uses a shared passphrase. WPA2 Enterprise uses 802.1X and a RADIUS server.'),
+    ],
+    takeaways: ['A WLAN binds SSID, security, QoS, and VLAN.', 'WPA2 PSK is a passphrase.', 'QoS profiles map to traffic types.'],
+    traps: [
+      { trap: 'Creating an SSID automatically places clients in the correct VLAN.', reality: 'The WLAN must be mapped to an interface or VLAN.' },
+      { trap: 'Platinum QoS is for guest web browsing.', reality: 'Platinum is for voice. Silver is the usual best-effort profile.' },
+    ],
+    quiz: [
+      q('d2-28', 'Which WLC security choice matches a shared Wi-Fi password?', ['WPA2 Enterprise 802.1X', 'WPA2 PSK', 'Open with no encryption', 'MAC filtering only'], 1, 'PSK is the pre-shared key method.'),
+      q('d2-29', 'Which QoS profile is intended for voice?', ['Bronze', 'Silver', 'Gold', 'Platinum'], 3, 'Platinum is the voice profile.'),
+      q('d2-30', 'Clients join the SSID but never receive an IP address. What should you check first?', ['OSPF cost', 'WLAN VLAN mapping and DHCP', 'Native VLAN on a distant WAN router', 'The enable secret'], 1, 'Association without DHCP usually means VLAN or DHCP path problems.'),
+    ],
+  }),
+]
