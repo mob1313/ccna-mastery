@@ -1,5 +1,7 @@
-import type { DomainId, ExamQuestion } from '../types'
+import type { DomainId, ExamQuestion, QuestionDifficulty } from '../types'
 import { lessons } from './lessons'
+import { extraQuestions } from './questions-extra'
+import { distractorReasons } from './distractors'
 
 const fromLessons: ExamQuestion[] = lessons.flatMap((lesson) =>
   lesson.quiz.map((item) => ({
@@ -38,12 +40,10 @@ const extras: ExamQuestion[] = [
   { id: 'x21', domain: 'fundamentals', topic: '1.4', kind: 'simlet', prompt: 'Refer to the exhibit. What is the most likely problem?', exhibit: 'GigabitEthernet0/1 is up, line protocol is up\n  Half-duplex, 100Mb/s\n  184 late collisions', choices: ['Missing default route', 'Duplex mismatch or half-duplex issue', 'Wrong OSPF area', 'DNS failure'], answer: 1, explain: 'Late collisions on a half-duplex port point to a duplex problem.' },
   { id: 'x22', domain: 'services', topic: '4.5', kind: 'single', prompt: 'Which syslog level is debugging?', choices: ['0', '3', '5', '7'], answer: 3, explain: 'Debugging is severity 7.' },
   { id: 'x23', domain: 'access', topic: '2.4', kind: 'single', prompt: 'Which LACP modes form an EtherChannel?', choices: ['passive/passive', 'on/active', 'active/passive', 'auto/desirable only'], answer: 2, explain: 'LACP active/passive forms a channel. passive/passive does not.' },
-  { id: 'x24', domain: 'fundamentals', topic: '1.11', kind: 'single', prompt: 'Which channels are nonoverlapping in 2.4 GHz?', choices: ['1, 2, 3', '1, 6, 11', '36, 40, 44 only in 2.4', '1, 5, 10'], answer: 1, explain: 'The classic 2.4 GHz set is 1, 6, and 11.' },
   { id: 'x25', domain: 'security', topic: '5.5', kind: 'single', prompt: 'Which VPN type is used by a remote employee laptop?', choices: ['Site-to-site', 'Remote access', 'Native VLAN', 'EtherChannel'], answer: 1, explain: 'Remote-access VPNs connect a user device to the network.' },
   { id: 'x26', domain: 'automation', topic: '6.3', kind: 'single', prompt: 'Which API direction is used by a controller to program network devices?', choices: ['Northbound', 'Southbound', 'Eastbound DNS', 'Console only'], answer: 1, explain: 'Southbound APIs face the devices.' },
   { id: 'x27', domain: 'connectivity', topic: '3.5', kind: 'single', prompt: 'Which address do hosts configure as the default gateway in an HSRP group?', choices: ['The active router physical IP', 'The virtual IP', 'The standby router IP', 'The HSRP multicast address'], answer: 1, explain: 'Hosts use the virtual IP.' },
   { id: 'x28', domain: 'services', topic: '4.8', kind: 'multi', prompt: 'Which two items are required before SSH can work? Choose two.', choices: ['A domain name', 'RSA keys', 'OSPF', 'A voice VLAN'], answer: [0, 1], explain: 'SSH needs a domain name and RSA keys, plus VTY configuration.' },
-  { id: 'x29', domain: 'fundamentals', topic: '1.8', kind: 'single', prompt: 'Which command enables IPv6 forwarding?', choices: ['ip routing', 'ipv6 unicast-routing', 'sdm prefer lanbase', 'ipv6 enable only'], answer: 1, explain: 'ipv6 unicast-routing enables IPv6 routing.' },
   { id: 'x30', domain: 'access', topic: '2.8', kind: 'single', prompt: 'Which management protocol sends credentials in cleartext?', choices: ['SSH', 'HTTPS', 'Telnet', 'SNMPv3'], answer: 2, explain: 'Telnet is cleartext.' },
   { id: 'x31', domain: 'fundamentals', topic: '1.6', kind: 'multi', prompt: 'Which two addresses are usable hosts in 192.168.10.64/26? Choose two.', choices: ['192.168.10.64', '192.168.10.65', '192.168.10.126', '192.168.10.127'], answer: [1, 2], explain: 'The /26 block is 64-127. .64 is the network and .127 is the broadcast.' },
   { id: 'x32', domain: 'fundamentals', topic: '1.8', kind: 'multi', prompt: 'Which two statements about IPv6 are true? Choose two.', choices: ['IPv6 uses broadcast for neighbor discovery', 'Link-local addresses use fe80::/10', 'IPv6 has no broadcast', 'Every interface must use EUI-64'], answer: [1, 2], explain: 'Link-local is fe80::/10, and IPv6 replaces broadcast with multicast.' },
@@ -56,7 +56,7 @@ const extras: ExamQuestion[] = [
   { id: 'x39', domain: 'connectivity', topic: '3.5', kind: 'multi', prompt: 'Which two statements about HSRP are true? Choose two.', choices: ['Hosts use the virtual IP as the gateway', 'HSRP is an open standard', 'The higher priority router becomes active', 'HSRP replaces OSPF'], answer: [0, 2], explain: 'Hosts use the virtual IP, and higher priority wins the active role. VRRP is the open standard.' },
   { id: 'x40', domain: 'services', topic: '4.1', kind: 'multi', prompt: 'Which two commands are part of inside-source PAT to an outside interface? Choose two.', choices: ['ip nat inside', 'ip nat outside', 'switchport mode trunk', 'standby 1 ip'], answer: [0, 1], explain: 'PAT needs inside and outside interface roles, plus a translation rule.' },
   { id: 'x41', domain: 'services', topic: '4.8', kind: 'multi', prompt: 'Which two steps are required for SSH on a Cisco device? Choose two.', choices: ['ip domain-name', 'crypto key generate rsa', 'ip helper-address', 'spanning-tree portfast'], answer: [0, 1], explain: 'SSH needs a domain name and RSA keys before VTY lines can use it.' },
-  { id: 'x42', domain: 'security', topic: '5.6', kind: 'multi', prompt: 'Which two statements about ACLs are true? Choose two.', choices: ['Every ACL ends with an implicit deny', 'Standard ACLs match source and destination', 'Extended ACLs can match protocol and ports', 'ACLs are processed from the bottom up'], answer: [0, 2], explain: 'ACLs are top-down and end with implicit deny. Extended ACLs can match ports.' },
+  { id: 'x42', domain: 'security', topic: '5.6', kind: 'multi', prompt: 'Which two ACL behaviors are always true on Cisco IOS? Choose two.', choices: ['Every ACL ends with an implicit deny', 'Standard ACLs match source and destination', 'Extended ACLs can match protocol and ports', 'ACLs are processed from the bottom up'], answer: [0, 2], explain: 'ACLs are top-down and end with implicit deny. Extended ACLs can match ports.' },
   { id: 'x43', domain: 'security', topic: '5.7', kind: 'multi', prompt: 'Which two features help stop a rogue DHCP server? Choose two.', choices: ['DHCP snooping', 'PortFast on every uplink', 'Trusted ports toward the real server', 'NAT overload'], answer: [0, 2], explain: 'Snooping drops server messages on untrusted ports. The real server path is trusted.' },
   { id: 'x44', domain: 'automation', topic: '6.6', kind: 'multi', prompt: 'Which two tools are configuration-management or infrastructure-as-code tools on the CCNA blueprint? Choose two.', choices: ['Ansible', 'OSPF', 'Terraform', 'HSRP'], answer: [0, 2], explain: 'Ansible and Terraform are automation tools. OSPF and HSRP are network protocols.' },
   { id: 'x45', domain: 'automation', topic: '6.3', kind: 'multi', prompt: 'Which two planes are part of a typical SDN model? Choose two.', choices: ['Control plane', 'Native VLAN plane', 'Data plane', 'Collision plane'], answer: [0, 2], explain: 'SDN separates control, data, and often management or application planes.' },
@@ -80,7 +80,6 @@ const extras: ExamQuestion[] = [
   { id: 'x63', domain: 'security', topic: '5.7', kind: 'simlet', prompt: 'Refer to the exhibit. What happens if a second MAC appears on Gi0/5?', exhibit: 'interface GigabitEthernet0/5\n switchport mode access\n switchport port-security\n switchport port-security maximum 1', choices: ['The port stays up and learns both MACs', 'The default violation action err-disables the port', 'OSPF reconverges', 'The VLAN is deleted'], answer: 1, explain: 'With maximum 1 and the default shutdown violation, a second MAC err-disables the port.' },
   { id: 'x64', domain: 'fundamentals', topic: '1.1', kind: 'multi', prompt: 'Which two devices can route between IP subnets? Choose two.', choices: ['Layer 2 switch only', 'Router', 'Layer 3 switch with ip routing', 'Hub'], answer: [1, 2], explain: 'Routers and multilayer switches forward between subnets.' },
   { id: 'x65', domain: 'fundamentals', topic: '1.9', kind: 'multi', prompt: 'Which two IPv6 address types are unicast? Choose two.', choices: ['Global unicast', 'Multicast', 'Link-local', 'Broadcast'], answer: [0, 2], explain: 'Global unicast and link-local are unicast. IPv6 has no broadcast.' },
-  { id: 'x66', domain: 'access', topic: '2.5', kind: 'multi', prompt: 'Which two STP protections belong on the access edge? Choose two.', choices: ['PortFast', 'BPDU Guard', 'Making every PC the root bridge', 'Disabling STP globally'], answer: [0, 1], explain: 'PortFast and BPDU Guard protect endpoint ports.' },
   { id: 'x67', domain: 'access', topic: '2.2', kind: 'multi', prompt: 'Which two facts about an 802.1Q native VLAN are true? Choose two.', choices: ['Its frames are untagged', 'It must match on both trunk ends', 'It is always VLAN 10', 'It disables CDP'], answer: [0, 1], explain: 'Native VLAN frames are untagged, and a mismatch can leak traffic.' },
   { id: 'x68', domain: 'connectivity', topic: '3.1', kind: 'multi', prompt: 'Which two fields appear in [110/2] for an OSPF route? Choose two.', choices: ['Administrative distance', 'Metric', 'Prefix length', 'VLAN ID'], answer: [0, 1], explain: 'The first number is AD and the second is the OSPF metric.' },
   { id: 'x69', domain: 'services', topic: '4.1', kind: 'multi', prompt: 'Which two NAT methods are named by inside source NAT on the CCNA blueprint? Choose two.', choices: ['Static NAT', 'Dynamic pool', 'Native VLAN translation', 'PortFast overload'], answer: [0, 1], explain: 'The blueprint asks for static NAT and pools. PAT is overload using ports.' },
@@ -110,7 +109,6 @@ const extras: ExamQuestion[] = [
   { id: 'x93', domain: 'access', topic: '2.3', kind: 'simlet', prompt: 'Refer to the exhibit. Which local port connects to R1?', exhibit: 'SW1# show cdp neighbors\nDevice ID  Local Intrfce  Holdtme  Capability  Platform  Port ID\nR1         Gig 0/1        150      R S I       ISR       Gig 0/0', choices: ['Gig 0/0', 'Gig 0/1', 'The platform ISR', 'VLAN 1'], answer: 1, explain: 'Local Intrfce is the port on SW1. R1 is reached through Gig 0/1.' },
   { id: 'x94', domain: 'fundamentals', topic: '1.7', kind: 'multi', prompt: 'Which two addresses are private? Choose two.', choices: ['10.1.1.1', '172.16.9.8', '172.32.9.8', '8.8.8.8'], answer: [0, 1], explain: '10.0.0.0/8 and 172.16.0.0/12 are private. 172.32.0.0 is public.' },
   { id: 'x95', domain: 'fundamentals', topic: '1.11', kind: 'multi', prompt: 'Which two 2.4 GHz channels are nonoverlapping with channel 6? Choose two.', choices: ['1', '4', '11', '8'], answer: [0, 2], explain: 'The nonoverlapping set is 1, 6, and 11.' },
-  { id: 'x96', domain: 'access', topic: '2.4', kind: 'multi', prompt: 'Which two LACP combinations form an EtherChannel? Choose two.', choices: ['active/active', 'active/passive', 'passive/passive', 'on/passive'], answer: [0, 1], explain: 'At least one side must be active. passive/passive does not form a channel.' },
   { id: 'x97', domain: 'connectivity', topic: '3.3', kind: 'multi', prompt: 'Which two statements describe a floating static route? Choose two.', choices: ['It uses a higher administrative distance', 'It is a backup path', 'It always has AD 1', 'It replaces OSPF hello packets'], answer: [0, 1], explain: 'A floating static is a backup with a higher AD than the primary route.' },
   { id: 'x98', domain: 'services', topic: '4.6', kind: 'multi', prompt: 'Which two facts about ip helper-address are true? Choose two.', choices: ['It is configured on the client-facing relay interface', 'It forwards DHCP broadcasts as unicasts', 'It is configured only on the DHCP server', 'It replaces the need for a DHCP pool'], answer: [0, 1], explain: 'The relay interface needs the helper, which unicasts the request to the server.' },
   { id: 'x99', domain: 'security', topic: '5.6', kind: 'multi', prompt: 'Which two ACL placement rules are correct? Choose two.', choices: ['Standard ACLs go close to the destination', 'Extended ACLs go close to the source', 'Standard ACLs go close to the source', 'Extended ACLs can match only the source'], answer: [0, 1], explain: 'Standard ACLs sit near the destination. Extended ACLs sit near the source.' },
@@ -138,7 +136,50 @@ const extras: ExamQuestion[] = [
   { id: 'x121', domain: 'access', topic: '2.1', kind: 'simlet', prompt: 'Refer to the exhibit. Which VLAN is the data VLAN on Gi0/4?', exhibit: 'Name: Gi0/4\nSwitchport: Enabled\nAdministrative Mode: static access\nAccess Mode VLAN: 10 (DATA)\nVoice VLAN: 20 (VOICE)', choices: ['1', '10', '20', '99'], answer: 1, explain: 'The access mode VLAN is the data VLAN, 10.' },
 ]
 
-export const questionBank: ExamQuestion[] = [...fromLessons, ...extras]
+function defaultDifficulty(question: ExamQuestion): QuestionDifficulty {
+  if (question.difficulty) return question.difficulty
+  if (question.kind === 'simlet' || question.kind === 'order' || question.kind === 'match') return 'hard'
+  if (question.kind === 'multi') return 'medium'
+  return 'medium'
+}
+
+function correctSummary(question: ExamQuestion): string {
+  if (question.kind === 'order' && question.orderItems && question.orderAnswer) {
+    return question.orderAnswer.map((index) => question.orderItems![index]).join(' → ')
+  }
+  if (question.kind === 'match' && question.matchLeft && question.matchRight && question.matchAnswer) {
+    return question.matchLeft.map((left, index) => `${left} = ${question.matchRight![question.matchAnswer![index]]}`).join('; ')
+  }
+  if (question.kind === 'multi' && question.choices && Array.isArray(question.answer)) {
+    return question.answer.map((index) => question.choices![index]).join('; ')
+  }
+  if (typeof question.answer === 'number' && question.choices) return question.choices[question.answer] ?? ''
+  return ''
+}
+
+function enrich(question: ExamQuestion): ExamQuestion {
+  const difficulty = defaultDifficulty(question)
+  if (question.explain.includes('Distractors:')) return { ...question, difficulty }
+  const correct = correctSummary(question)
+  let explain = question.explain.startsWith('Correct:') ? question.explain : `Correct: ${correct}. ${question.explain}`
+  if ((question.kind === 'single' || question.kind === 'simlet' || question.kind === 'multi') && question.choices) {
+    const chosen = new Set(question.kind === 'multi' && Array.isArray(question.answer) ? question.answer : [question.answer as number])
+    const wrong = question.choices.filter((_, index) => !chosen.has(index))
+    const reasons = distractorReasons[question.id]
+    if (!reasons || reasons.length !== wrong.length) {
+      throw new Error(`${question.id} needs one distractor reason for each wrong choice`)
+    }
+    explain += ` Distractors: ${wrong.map((choice, index) => `"${choice}" is wrong because ${reasons[index]}`).join(' ')}`
+  } else if (question.kind === 'order' && question.orderItems && question.orderAnswer) {
+    const sequence = question.orderAnswer.map((index) => question.orderItems![index]).join(' → ')
+    explain += ` The required order is ${sequence}. A different order skips a prerequisite or reverses a dependency.`
+  } else if (question.kind === 'match') {
+    explain += ` The correct pairings are ${correct}. Any other pairing gives at least one item the wrong meaning.`
+  }
+  return { ...question, difficulty, explain }
+}
+
+export const questionBank: ExamQuestion[] = [...fromLessons, ...extras, ...extraQuestions].map(enrich)
 
 export function questionsForDomain(domain: DomainId): ExamQuestion[] {
   return questionBank.filter((q) => q.domain === domain)
@@ -192,4 +233,34 @@ export function buildExam(count = 50, seed = Date.now()): ExamQuestion[] {
   })
   for (const question of copy) take(question)
   return shuffle(picked, rand).slice(0, count).map((question) => scrambleOrder(question, rand))
+}
+
+export function filterQuestions(domain: string, difficulty: string): ExamQuestion[] {
+  return questionBank.filter((question) => (domain === 'all' || question.domain === domain) && (difficulty === 'all' || question.difficulty === difficulty))
+}
+
+export function buildWeakDrill(domainScores: Record<string, number>, count = 20, seed = Date.now()): ExamQuestion[] {
+  const domains: DomainId[] = ['fundamentals', 'access', 'connectivity', 'services', 'security', 'automation']
+  const ranked = [...domains].sort((a, b) => (domainScores[a] ?? 0) - (domainScores[b] ?? 0) || domains.indexOf(a) - domains.indexOf(b))
+  const weakest = ranked.slice(0, 3)
+  let s = seed % 2147483647
+  if (s <= 0) s += 2147483646
+  const rand = () => {
+    s = (s * 16807) % 2147483647
+    return s / 2147483647
+  }
+  const pool = shuffle(questionBank.filter((question) => weakest.includes(question.domain)), rand)
+  return pool.slice(0, count).map((question) => scrambleOrder(question, rand))
+}
+
+export function readinessVerdict(score: number, total: number, domainScores: Record<string, number>): { label: string; detail: string } {
+  const pct = total ? score / total : 0
+  const weak = Object.entries(domainScores).filter(([, value]) => value < 0.7).map(([domain]) => domain)
+  if (pct >= 0.85 && weak.length === 0) {
+    return { label: 'Ready', detail: 'The simulation is at or above 85%, and every domain is at or above 70%.' }
+  }
+  if (pct >= 0.75) {
+    return { label: 'Nearly ready', detail: weak.length ? `The overall score is solid, but these domains are still under 70%: ${weak.join(', ')}.` : 'The overall score is close. Repeat the weak items before exam day.' }
+  }
+  return { label: 'Not ready yet', detail: weak.length ? `Focus the next study block on ${weak.join(', ')}.` : 'Keep drilling the missed items and the matching labs.' }
 }

@@ -1,4 +1,5 @@
 import type { Lab } from '../types'
+import { troubleLabs } from './labs-trouble'
 
 export const labs: Lab[] = [
   {
@@ -599,5 +600,7 @@ labs.push(
     jsonAnswer: 'ansible yaml no',
   },
 )
+
+labs.push(...troubleLabs)
 
 export const labById = Object.fromEntries(labs.map((lab) => [lab.id, lab]))

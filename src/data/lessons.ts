@@ -8,8 +8,9 @@ import { domain5Lessons } from './lessons-d5'
 import { domain6Lessons } from './lessons-d6'
 import { v2Lessons } from './lessons-v2'
 import { applyDepth } from './depth'
+import { applyDeeper } from './deeper'
 
-export const lessons: Lesson[] = applyDepth([
+export const lessons: Lesson[] = applyDeeper(applyDepth([
   ...foundationLessons,
   ...domain1Lessons,
   ...domain2Lessons,
@@ -18,7 +19,7 @@ export const lessons: Lesson[] = applyDepth([
   ...domain5Lessons,
   ...domain6Lessons,
   ...v2Lessons,
-])
+]))
 
 export const lessonById = Object.fromEntries(lessons.map((lesson) => [lesson.id, lesson]))
 
