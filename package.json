@@ -1,0 +1,29 @@
+{
+  "name": "ccna-mastery",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Complete CCNA 200-301 learning platform: lessons, labs, CLI simulator, and exam practice.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "build:pages": "tsc -b && BASE_PATH=/ccna-mastery/ OUT_DIR=docs vite build",
+    "lint": "oxlint",
+    "preview": "vite preview",
+    "test": "npx --yes tsx --test src/lib/cli.test.ts src/lib/subnet.test.ts src/lib/progress.test.ts src/lib/content.test.ts"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.8"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "oxlint": "^1.98.0",
+    "typescript": "~7.1.2",
+    "vite": "^8.4.5"
+  }
+}
