@@ -38,6 +38,9 @@ export interface IfaceState {
   portSecurityViolation: 'shutdown' | 'restrict' | 'protect'
   portSecurityMacs: string[]
   encapsulationDot1q?: number
+  ospfHello: number
+  ospfDead: number
+  errDisabled: boolean
 }
 
 export interface DeviceState {
@@ -86,6 +89,9 @@ export interface DeviceState {
   history: string[]
   cdpNeighbors: { localIf: string; remoteId: string; remoteIf: string; platform: string }[]
   ospfNeighbors: { rid: string; address: string; iface: string; state: string }[]
+  cdpWarnings: string[]
+  ospfAdjLog: string[]
+  channelNotes: string[]
 }
 
 export interface Session {
@@ -118,6 +124,9 @@ function makeIface(name: string, kind: DeviceKind): IfaceState {
     portSecurityMax: 1,
     portSecurityViolation: 'shutdown',
     portSecurityMacs: [],
+    ospfHello: 10,
+    ospfDead: 40,
+    errDisabled: false,
   }
 }
 
@@ -165,6 +174,9 @@ export function createDevice(name: string, kind: DeviceKind, hostname?: string):
     history: [],
     cdpNeighbors: [],
     ospfNeighbors: [],
+    cdpWarnings: [],
+    ospfAdjLog: [],
+    channelNotes: [],
   }
 }
 
@@ -285,8 +297,8 @@ function showIpIntBrief(device: DeviceState): string {
   const rows = ['Interface              IP-Address      OK? Method Status                Protocol']
   for (const iface of Object.values(device.interfaces)) {
     const ip = iface.dhcpClient ? 'unassigned' : iface.ip ?? 'unassigned'
-    const status = iface.shutdown ? 'administratively down' : 'up'
-    const proto = iface.shutdown ? 'down' : 'up'
+    const status = iface.errDisabled ? 'err-disabled' : iface.shutdown ? 'administratively down' : 'up'
+    const proto = iface.shutdown || iface.errDisabled ? 'down' : 'up'
     const method = iface.dhcpClient ? 'DHCP' : iface.ip ? 'manual' : 'unset'
     rows.push(
       `${iface.name.padEnd(22)} ${ip.padEnd(15)} YES ${method.padEnd(6)} ${status.padEnd(21)} ${proto}`,
@@ -352,6 +364,8 @@ function showRun(device: DeviceState): string {
       lines.push(' switchport mode trunk', ` switchport trunk native vlan ${iface.nativeVlan}`)
       if (iface.allowedVlans !== '1-4094') lines.push(` switchport trunk allowed vlan ${iface.allowedVlans}`)
     }
+    if (iface.ospfHello !== 10) lines.push(` ip ospf hello-interval ${iface.ospfHello}`)
+    if (iface.ospfDead !== 40) lines.push(` ip ospf dead-interval ${iface.ospfDead}`)
     if (iface.channelGroup) lines.push(` channel-group ${iface.channelGroup} mode ${iface.channelMode ?? 'active'}`)
     if (iface.portfast) lines.push(' spanning-tree portfast')
     if (iface.bpduguard) lines.push(' spanning-tree bpduguard enable')
@@ -464,6 +478,50 @@ function showOspfNeighbor(device: DeviceState): string {
   return [header, ...rows].join('\n')
 }
 
+function showOspfInterface(device: DeviceState): string {
+  if (!device.ospf) return ''
+  return Object.values(device.interfaces)
+    .filter((iface) => iface.ip && !iface.shutdown)
+    .map((iface) => {
+      const area = areaForInterface(device, iface)
+      const passive = device.ospf?.passive.includes(iface.name)
+      return [
+        `${iface.name} is up, line protocol is up`,
+        `  Internet Address ${iface.ip}/${prefixFromMask(iface.mask ?? '255.255.255.0')}, Area ${area ?? 'not advertised'}`,
+        `  Process ID ${device.ospf?.process}, Router ID ${device.ospf?.rid ?? 'not set'}, Network Type BROADCAST, Cost: 1`,
+        `  Timer intervals configured, Hello ${iface.ospfHello}, Dead ${iface.ospfDead}, Wait ${iface.ospfDead}, Retransmit 5`,
+        passive ? '  No Hellos (Passive interface)' : `  Neighbor Count is ${device.ospfNeighbors.filter((n) => n.iface === iface.name).length}`,
+      ].join('\n')
+    })
+    .join('\n')
+}
+
+export function areaForInterface(device: DeviceState, iface: IfaceState): number | undefined {
+  if (!device.ospf || !iface.ip || !iface.mask) return undefined
+  const ip = parseIpv4(iface.ip)
+  if (ip === null) return undefined
+  for (const network of device.ospf.networks) {
+    const net = parseIpv4(network.network)
+    const wild = parseIpv4(network.wildcard)
+    if (net === null || wild === null) continue
+    if (((ip ^ net) & (~wild >>> 0)) === 0) return network.area
+  }
+  return undefined
+}
+
+export function vlanAllowed(list: string, vlan: number): boolean {
+  const normalized = list.replace(/\s+/g, '')
+  if (!normalized || normalized === '1-4094' || normalized === 'all') return true
+  if (normalized === 'none') return false
+  for (const part of normalized.split(',')) {
+    if (part.includes('-')) {
+      const [start, end] = part.split('-').map(Number)
+      if (vlan >= start && vlan <= end) return true
+    } else if (Number(part) === vlan) return true
+  }
+  return false
+}
+
 function handleShow(session: Session, args: string[]): string {
   const device = session.device
   if (!args.length) return incomplete()
@@ -485,6 +543,7 @@ function handleShow(session: Session, args: string[]): string {
     if (starts(joined[1], 'route')) return showIpRoute(device)
     if (starts(joined[1], 'ospf')) {
       if (joined[2] && starts(joined[2], 'neighbor')) return showOspfNeighbor(device)
+      if (joined[2] && starts(joined[2], 'interface')) return showOspfInterface(device)
       if (!device.ospf) return ''
       return `Routing Process "ospf ${device.ospf.process}" with ID ${device.ospf.rid ?? 'not set'}\n Supports only single TOS(TOS0) routes`
     }
@@ -495,7 +554,9 @@ function handleShow(session: Session, args: string[]): string {
         if (device.natPat.length) rows.push('tcp 203.0.113.10:1024  192.168.10.10:1024  ---                ---')
         return ['Pro Inside global      Inside local       Outside local      Outside global', ...rows].join('\n')
       }
-      return `Total active translations: ${device.natStatic.length + device.natPat.length}\nOutside interfaces: ${Object.values(device.interfaces).filter((i) => i.nat === 'outside').map((i) => i.name).join(', ') || 'none'}`
+      const inside = Object.values(device.interfaces).filter((i) => i.nat === 'inside').map((i) => i.name).join(', ') || 'none'
+      const outside = Object.values(device.interfaces).filter((i) => i.nat === 'outside').map((i) => i.name).join(', ') || 'none'
+      return `Total active translations: ${device.natStatic.length + device.natPat.length}\nOutside interfaces:\n  ${outside}\nInside interfaces:\n  ${inside}\nHits: 0  Misses: 0`
     }
     if (starts(joined[1], 'dhcp')) {
       if (joined[2] && starts(joined[2], 'binding')) {
@@ -522,13 +583,13 @@ function handleShow(session: Session, args: string[]): string {
     if (joined[1] && starts(joined[1], 'trunk')) return showTrunk(device) || ' (no trunks)'
     if (joined[1] && starts(joined[1], 'status')) {
       return Object.values(device.interfaces)
-        .map((i) => `${i.name.padEnd(10)} ${i.shutdown ? 'disabled' : 'connected'}    ${i.accessVlan}         a-full  a-100 10/100/1000BaseTX`)
+        .map((i) => `${i.name.padEnd(10)} ${i.errDisabled ? 'err-disabled' : i.shutdown ? 'disabled' : 'connected'}    ${i.accessVlan}         a-full  a-100 10/100/1000BaseTX`)
         .join('\n')
     }
     const target = args[1] ? device.interfaces[normalizeIface(args[1])] : undefined
     if (target) {
       return [
-        `${target.name} is ${target.shutdown ? 'administratively down' : 'up'}, line protocol is ${target.shutdown ? 'down' : 'up'}`,
+        `${target.name} is ${target.errDisabled ? 'down' : target.shutdown ? 'administratively down' : 'up'}, line protocol is ${target.shutdown || target.errDisabled ? 'down' : 'up'}${target.errDisabled ? ' (err-disabled)' : ''}`,
         `  Hardware is Gigabit Ethernet, address is 0011.2233.44${target.name.slice(-1)}0 (bia 0011.2233.4400)`,
         target.ip ? `  Internet address is ${target.ip}/${prefixFromMask(target.mask ?? '255.255.255.0')}` : '  Internet protocol processing disabled',
         `  MTU 1500 bytes, BW 1000000 Kbit/sec, DLY 10 usec`,
@@ -539,7 +600,7 @@ function handleShow(session: Session, args: string[]): string {
       ].join('\n')
     }
     return Object.values(device.interfaces)
-      .map((i) => `${i.name} is ${i.shutdown ? 'administratively down' : 'up'}, line protocol is ${i.shutdown ? 'down' : 'up'}`)
+      .map((i) => `${i.name} is ${i.errDisabled ? 'down' : i.shutdown ? 'administratively down' : 'up'}, line protocol is ${i.shutdown || i.errDisabled ? 'down' : 'up'}${i.errDisabled ? ' (err-disabled)' : ''}`)
       .join('\n')
   }
   if (starts(head, 'mac')) {
@@ -555,7 +616,7 @@ function handleShow(session: Session, args: string[]): string {
       if (!device.cdp) return '% CDP is not enabled'
       const header = 'Capability Codes: R - Router, T - Trans Bridge, B - Source Route Bridge\n                  S - Switch, H - Host, I - IGMP, r - Repeater, P - Phone\n\nDevice ID        Local Intrfce     Holdtme    Capability  Platform  Port ID'
       const rows = device.cdpNeighbors.map((n) => `${n.remoteId.padEnd(16)} ${n.localIf.padEnd(17)} 160        ${n.platform === 'router' ? 'R' : 'S'}          ${n.platform === 'router' ? 'ISR' : 'WS-C'}     ${n.remoteIf}`)
-      return [header, ...rows].join('\n')
+      return [header, ...rows, ...device.cdpWarnings].join('\n')
     }
     return device.cdp
       ? 'Global CDP information:\n        Sending CDP packets every 60 seconds\n        Sending a holdtime value of 180 seconds'
@@ -568,21 +629,26 @@ function handleShow(session: Session, args: string[]): string {
     const groups = Object.values(device.interfaces).filter((i) => i.channelGroup)
     if (!groups.length) return '                Channel-group listing:\n                ----------------------\n'
     const id = groups[0].channelGroup
-    return `Group  Port-channel  Protocol    Ports\n------+-------------+-----------+-----------------------------------------------\n${id}      Po${id}(SU)         LACP      ${groups.map((g) => `${g.name}(P)`).join(' ')}`
+    const mode = groups[0].channelMode ?? 'active'
+    const protocol = mode === 'on' ? '-' : 'LACP'
+    const flag = device.channelNotes.length ? 'SD' : 'SU'
+    const portFlag = device.channelNotes.length ? 'I' : 'P'
+    return [`Group  Port-channel  Protocol    Ports`, `------+-------------+-----------+-----------------------------------------------`, `${id}      Po${id}(${flag})         ${protocol.padEnd(4)}      ${groups.map((g) => `${g.name}(${portFlag})`).join(' ')}`, ...device.channelNotes].join('\n')
   }
   if (starts(head, 'spanning-tree')) {
-    const vlan = Number(joined[2] ?? 1) || 1
+    const vlanToken = joined.find((token, index) => index > 0 && /^\d+$/.test(token))
+    const vlan = Number(vlanToken ?? 1) || 1
     const role = device.stpRoots[vlan]
     const priority = role === 'primary' ? 24576 : role === 'secondary' ? 28672 : 32768
     const sysId = priority + vlan
-    const isRoot = role !== 'secondary'
+    const isRoot = role === 'primary'
     const protocol = device.stpMode.includes('rapid') ? 'rstp' : 'ieee'
     return [
       `VLAN${String(vlan).padStart(4, '0')}`,
       `  Spanning tree enabled protocol ${protocol}`,
-      `  Root ID    Priority    ${isRoot ? sysId : 24576 + vlan}`,
+      `  Root ID    Priority    ${isRoot ? sysId : role === 'secondary' ? 24576 + vlan : sysId}`,
       `             Address     ${isRoot ? '0011.2233.4400' : '0011.2233.4455'}`,
-      isRoot ? '             This bridge is the root' : '             Cost        4',
+      isRoot ? '             This bridge is the root' : role === 'secondary' ? '             Cost        4' : '             Root role follows the lowest bridge ID until a root primary or secondary is configured',
       `  Bridge ID  Priority    ${sysId}  (priority ${priority} sys-id-ext ${vlan})`,
       `Interface           Role Sts Cost      Prio.Nbr Type`,
       `------------------- ---- --- --------- -------- --------------------------------`,
@@ -629,6 +695,16 @@ function handleShow(session: Session, args: string[]): string {
   if (starts(head, 'snmp')) return device.snmpCommunity ? `Community name: ${device.snmpCommunity}\nCommunity Index: cisco` : '%SNMP agent not enabled'
   if (starts(head, 'ipv6')) {
     if (joined[1] && starts(joined[1], 'interface')) {
+      if (joined[2] && starts(joined[2], 'brief')) {
+        const rows = ['Interface              Status     Protocol']
+        for (const iface of Object.values(device.interfaces)) {
+          const globals = iface.ipv6.filter((addr) => !addr.toLowerCase().includes('link-local'))
+          rows.push(`${iface.name.padEnd(22)} ${iface.shutdown ? 'down' : 'up'}         ${iface.shutdown ? 'down' : 'up'}`)
+          for (const addr of globals) rows.push(`    ${addr}`)
+        }
+        rows.push(device.ipv6Routing ? 'IPv6 unicast routing is enabled' : 'IPv6 unicast routing is disabled')
+        return rows.join('\n')
+      }
       return Object.values(device.interfaces)
         .map((i) => {
           const linkLocal = i.ipv6.find((addr) => addr.toLowerCase().includes('link-local'))?.split(' ')[0] ?? (i.ipv6.length || !i.shutdown ? 'FE80::1' : '')
@@ -659,6 +735,20 @@ function applyNo(session: Session, args: string[]): string | null {
     const iface = device.interfaces[session.currentIf]
     if (starts(args[0], 'shutdown')) {
       iface.shutdown = false
+      iface.errDisabled = false
+      return ''
+    }
+    if (starts(args[0], 'ip') && args[1] && starts(args[1], 'nat')) {
+      iface.nat = undefined
+      return ''
+    }
+    if (starts(args[0], 'ip') && args[1] && starts(args[1], 'access-group')) {
+      if (args[3] && starts(args[3], 'out')) iface.aclOut = undefined
+      else iface.aclIn = undefined
+      return ''
+    }
+    if (starts(args[0], 'ip') && args[1] && starts(args[1], 'helper-address')) {
+      iface.helper = undefined
       return ''
     }
     if (starts(args[0], 'ip') && args[1] && starts(args[1], 'address')) {
@@ -673,6 +763,10 @@ function applyNo(session: Session, args: string[]): string | null {
     }
   }
   if (session.mode === 'config') {
+    if (starts(args[0], 'access-list') && args[1]) {
+      delete device.acls[args[1]]
+      return ''
+    }
     if (starts(args[0], 'cdp')) {
       device.cdp = false
       return ''
@@ -681,6 +775,19 @@ function applyNo(session: Session, args: string[]): string | null {
       device.routes = device.routes.filter((r) => !(r.prefix === args[2] && r.mask === args[3] && r.nextHop === args[4]))
       return ''
     }
+    if (starts(args[0], 'ipv6') && args[1] && starts(args[1], 'unicast-routing')) {
+      device.ipv6Routing = false
+      return ''
+    }
+  }
+  if (session.mode === 'config-router' && device.ospf && starts(args[0], 'passive-interface') && args[1]) {
+    const name = normalizeIface(args[1])
+    device.ospf.passive = device.ospf.passive.filter((item) => item !== name)
+    return ''
+  }
+  if (session.mode === 'config-router' && device.ospf && starts(args[0], 'network') && args[1] && args[2] && args[4]) {
+    device.ospf.networks = device.ospf.networks.filter((item) => !(item.network === args[1] && item.wildcard === args[2] && item.area === Number(args[4])))
+    return ''
   }
   return null
 }
@@ -924,6 +1031,7 @@ function handleConfig(session: Session, tokens: string[], raw: string): string {
     }
     if (starts(cmd, 'shutdown')) {
       iface.shutdown = true
+      iface.errDisabled = false
       return ''
     }
     if (starts(cmd, 'ip')) {
@@ -953,6 +1061,14 @@ function handleConfig(session: Session, tokens: string[], raw: string): string {
       if (tokens[1] && starts(tokens[1], 'access-group') && tokens[2] && tokens[3]) {
         if (starts(tokens[3], 'in')) iface.aclIn = tokens[2]
         else iface.aclOut = tokens[2]
+        return ''
+      }
+      if (tokens[1] && starts(tokens[1], 'ospf') && tokens[2] && starts(tokens[2], 'hello-interval') && tokens[3]) {
+        iface.ospfHello = Number(tokens[3])
+        return ''
+      }
+      if (tokens[1] && starts(tokens[1], 'ospf') && tokens[2] && starts(tokens[2], 'dead-interval') && tokens[3]) {
+        iface.ospfDead = Number(tokens[3])
         return ''
       }
       if (tokens[1] && starts(tokens[1], 'ospf')) return ''
@@ -998,7 +1114,19 @@ function handleConfig(session: Session, tokens: string[], raw: string): string {
           return ''
         }
         if (tokens[2] && starts(tokens[2], 'allowed') && tokens[3] && starts(tokens[3], 'vlan') && tokens[4]) {
-          iface.allowedVlans = tokens.slice(4).join(' ')
+          const action = tokens[4].toLowerCase()
+          if ((action === 'add' || action === 'remove') && tokens[5]) {
+            const current = iface.allowedVlans === '1-4094' || iface.allowedVlans === 'all'
+              ? []
+              : iface.allowedVlans.split(',').map((part) => part.trim()).filter(Boolean)
+            const changed = tokens[5].split(',').map((part) => part.trim()).filter(Boolean)
+            const next = action === 'add'
+              ? [...new Set([...current, ...changed])]
+              : current.filter((vlan) => !changed.includes(vlan))
+            iface.allowedVlans = next.length ? next.join(',') : 'none'
+            return ''
+          }
+          iface.allowedVlans = tokens.slice(4).join('')
           return ''
         }
         if (tokens[2] && starts(tokens[2], 'encapsulation')) return ''
@@ -1170,6 +1298,14 @@ export function executeLine(session: Session, rawLine: string): ExecResult {
     if (starts(cmd, 'show')) {
       const body = handleShow(session, tokens.slice(1))
       return { output: `${before}${completed}\n${body}`, session }
+    }
+    if (starts(cmd, 'debug')) {
+      const joined = tokens.slice(1).join(' ').toLowerCase()
+      if (joined.includes('ospf')) {
+        const body = device.ospfAdjLog.length ? device.ospfAdjLog.join('\n') : 'OSPF adjacency debugging is on\nNo adjacency events have been recorded yet.'
+        return { output: `${before}${completed}\n${body}`, session }
+      }
+      return { output: `${before}${completed}\nDebugging is simulated for OSPF adjacency events only. Use debug ip ospf adj.`, session }
     }
     if (starts(cmd, 'ping') && tokens[1]) {
       return {

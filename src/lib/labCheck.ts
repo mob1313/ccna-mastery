@@ -1,5 +1,6 @@
 import type { LabCheck } from '../types'
 import type { DeviceState } from './cli'
+import { vlanAllowed } from './cli'
 import { normalizeIface } from './ip'
 
 function iface(device: DeviceState, name: string) {
@@ -17,7 +18,7 @@ export function evaluateCheck(device: DeviceState | undefined, check: LabCheck):
     }
     case 'iface-up': {
       const i = iface(device, check.iface)
-      return Boolean(i && !i.shutdown)
+      return Boolean(i && !i.shutdown && !i.errDisabled)
     }
     case 'iface-ipv6': {
       const i = iface(device, check.iface)
@@ -133,5 +134,34 @@ export function evaluateCheck(device: DeviceState | undefined, check: LabCheck):
       return iface(device, check.iface)?.switchportMode === 'routed'
     case 'ntp-master':
       return device.ntpMaster
+    case 'trunk-allowed': {
+      const i = iface(device, check.iface)
+      return Boolean(i && i.switchportMode === 'trunk' && vlanAllowed(i.allowedVlans, check.vlan))
+    }
+    case 'channel-mode': {
+      const i = iface(device, check.iface)
+      return Boolean(i && (i.channelMode ?? 'active') === check.mode)
+    }
+    case 'ipv6-routing':
+      return device.ipv6Routing
+    case 'ospf-passive': {
+      const name = normalizeIface(check.iface)
+      const passive = Boolean(device.ospf?.passive.includes(name))
+      return passive === check.passive
+    }
+    case 'ospf-hello': {
+      const i = iface(device, check.iface)
+      return Boolean(i && i.ospfHello === check.hello && i.ospfDead === check.dead)
+    }
+    case 'iface-usable': {
+      const i = iface(device, check.iface)
+      return Boolean(i && !i.shutdown && !i.errDisabled)
+    }
+    case 'acl-first': {
+      const body = device.acls[check.acl] ?? []
+      return Boolean(body[0] && body[0].toLowerCase().includes(check.includes.toLowerCase()))
+    }
+    case 'no-nat':
+      return !iface(device, check.iface)?.nat
   }
 }
