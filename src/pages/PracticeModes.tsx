@@ -3,7 +3,9 @@ import { NavLink } from 'react-router-dom'
 import { QuestionInput, correctValue, describeAnswer, formatTime, grade } from '../components/QuestionWidgets'
 import { domains } from '../data/blueprint'
 import { buildExam, buildWeakDrill, filterQuestions, questionBank, readinessVerdict } from '../data/questions'
+import { Confetti } from '../components/Confetti'
 import { useFeedback } from '../components/Feedback'
+import { ProgressRing } from '../components/ProgressRing'
 import { resetExamHistory, resetSubnetStats } from '../lib/progress'
 import { answersMatch, generateSubnetProblem, type SubnetProblem } from '../lib/subnet'
 import { useProgress } from '../state'
@@ -74,6 +76,7 @@ function SessionExam({ title, intro, build, minutes, verdict }: { title: string;
   const [answers, setAnswers] = useState<Record<string, unknown>>({})
   const [left, setLeft] = useState(minutes * 60)
   const [done, setDone] = useState(false)
+  const [celebrate, setCelebrate] = useState(false)
 
   const finish = () => {
     if (!exam || done) return
@@ -89,7 +92,23 @@ function SessionExam({ title, intro, build, minutes, verdict }: { title: string;
       examScores: [...prev.examScores, { id: `exam-${Date.now()}`, score, total: exam.length, at: Date.now(), domainScores }],
     }))
     setDone(true)
+    setCelebrate(true)
   }
+
+  useEffect(() => {
+    if (!exam || done) {
+      document.body.classList.remove('exam-focus')
+      return
+    }
+    document.body.classList.add('exam-focus')
+    return () => document.body.classList.remove('exam-focus')
+  }, [exam, done])
+
+  useEffect(() => {
+    if (!celebrate) return
+    const id = window.setTimeout(() => setCelebrate(false), 1600)
+    return () => window.clearTimeout(id)
+  }, [celebrate])
 
   useEffect(() => {
     if (!exam || done) return
@@ -139,6 +158,7 @@ function SessionExam({ title, intro, build, minutes, verdict }: { title: string;
     const result = readinessVerdict(score, exam.length, domainScores)
     return (
       <div>
+        {celebrate && <Confetti />}
         <h1>{title} review</h1>
         <p className="lede">{score} / {exam.length} · {Math.round((score / exam.length) * 100)}%</p>
         {verdict && (
@@ -166,20 +186,44 @@ function SessionExam({ title, intro, build, minutes, verdict }: { title: string;
   }
 
   const question = exam[index]
+  const answered = (id: string) => answers[id] !== undefined && answers[id] !== ''
   return (
-    <div className="card">
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <span>Question {index + 1} of {exam.length}</span>
-        <span className="mono">{formatTime(left)}</span>
+    <div className="exam-shell">
+      <div className="exam-top card">
+        <div>
+          <NavLink className="btn exam-exit" to="/practice">Leave exam</NavLink>
+          <div className="kicker">{title}</div>
+          <strong>Question {index + 1} of {exam.length}</strong>
+        </div>
+        <ProgressRing value={Math.round((left / (minutes * 60)) * 100)} label="left" display={formatTime(left)} />
+        <button className="btn primary" type="button" onClick={finish}>Submit</button>
       </div>
-      <p className="muted">{question.domain} · {question.difficulty} · {question.kind}</p>
-      <h2>{question.prompt}</h2>
-      {question.exhibit && <pre className="cli">{question.exhibit}</pre>}
-      <QuestionInput question={question} value={answers[question.id]} onChange={(value) => setAnswers((prev) => ({ ...prev, [question.id]: value }))} />
-      <div className="row">
-        <button className="btn" type="button" disabled={index === 0} onClick={() => setIndex((v) => v - 1)}>Back</button>
-        {index < exam.length - 1 && <button className="btn primary" type="button" onClick={() => setIndex((v) => v + 1)}>Next</button>}
-        <button className="btn" type="button" onClick={finish}>Submit</button>
+      <div className="exam-grid">
+        <div className="card">
+          <p className="muted">{question.domain} · {question.difficulty} · {question.kind}</p>
+          <h2>{question.prompt}</h2>
+          {question.exhibit && <pre className="cli">{question.exhibit}</pre>}
+          <QuestionInput question={question} value={answers[question.id]} onChange={(value) => setAnswers((prev) => ({ ...prev, [question.id]: value }))} />
+          <div className="row">
+            <button className="btn" type="button" disabled={index === 0} onClick={() => setIndex((v) => v - 1)}>Back</button>
+            {index < exam.length - 1 && <button className="btn primary" type="button" onClick={() => setIndex((v) => v + 1)}>Next</button>}
+            <button className="btn" type="button" onClick={finish}>Submit</button>
+          </div>
+        </div>
+        <nav className="card qnav" aria-label="Question navigator">
+          {exam.map((item, itemIndex) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`${answered(item.id) ? 'answered' : ''} ${itemIndex === index ? 'current' : ''}`}
+              aria-current={itemIndex === index ? 'true' : undefined}
+              aria-label={`Question ${itemIndex + 1}${answered(item.id) ? ', answered' : ''}`}
+              onClick={() => setIndex(itemIndex)}
+            >
+              {itemIndex + 1}
+            </button>
+          ))}
+        </nav>
       </div>
     </div>
   )
