@@ -22,6 +22,8 @@ export interface ProgressState {
   planId: string | null
   planChecks: string[]
   subnetStats: { attempted: number; correct: number }
+  lastLessonId: string | null
+  lastLabId: string | null
 }
 
 export const emptyProgress = (): ProgressState => ({
@@ -37,6 +39,8 @@ export const emptyProgress = (): ProgressState => ({
   planId: null,
   planChecks: [],
   subnetStats: { attempted: 0, correct: 0 },
+  lastLessonId: null,
+  lastLabId: null,
 })
 
 export function todayStamp(d = new Date()): string {
@@ -122,4 +126,86 @@ export function domainReadiness(state: ProgressState, domain: DomainId, input: R
 export function overallReadiness(scores: number[]): number {
   if (!scores.length) return 0
   return Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
+}
+
+export function rememberLesson(state: ProgressState, lessonId: string): ProgressState {
+  return state.lastLessonId === lessonId ? state : { ...state, lastLessonId: lessonId }
+}
+
+export function rememberLab(state: ProgressState, labId: string): ProgressState {
+  return state.lastLabId === labId ? state : { ...state, lastLabId: labId }
+}
+
+export function resetLesson(state: ProgressState, lessonId: string): ProgressState {
+  const quizScores = { ...state.quizScores }
+  delete quizScores[lessonId]
+  return {
+    ...state,
+    completedLessons: state.completedLessons.filter((id) => id !== lessonId),
+    quizScores,
+    lastLessonId: state.lastLessonId === lessonId ? null : state.lastLessonId,
+  }
+}
+
+export function resetLessonQuiz(state: ProgressState, lessonId: string): ProgressState {
+  const quizScores = { ...state.quizScores }
+  delete quizScores[lessonId]
+  return { ...state, quizScores }
+}
+
+export function resetLab(state: ProgressState, labId: string): ProgressState {
+  return {
+    ...state,
+    completedLabs: state.completedLabs.filter((id) => id !== labId),
+    lastLabId: state.lastLabId === labId ? null : state.lastLabId,
+  }
+}
+
+export function resetDomain(state: ProgressState, lessonIds: string[], labIds: string[]): ProgressState {
+  const lessons = new Set(lessonIds)
+  const labs = new Set(labIds)
+  const quizScores = { ...state.quizScores }
+  for (const id of lessonIds) delete quizScores[id]
+  return {
+    ...state,
+    completedLessons: state.completedLessons.filter((id) => !lessons.has(id)),
+    completedLabs: state.completedLabs.filter((id) => !labs.has(id)),
+    quizScores,
+    lastLessonId: state.lastLessonId && lessons.has(state.lastLessonId) ? null : state.lastLessonId,
+    lastLabId: state.lastLabId && labs.has(state.lastLabId) ? null : state.lastLabId,
+  }
+}
+
+export function resetExamHistory(state: ProgressState): ProgressState {
+  return { ...state, examScores: [] }
+}
+
+export function resetFlashcards(state: ProgressState): ProgressState {
+  return { ...state, flashcards: {} }
+}
+
+export function resetStreak(state: ProgressState): ProgressState {
+  return { ...state, streak: 0, lastStudyDay: null, studyDays: [] }
+}
+
+export function resetSubnetStats(state: ProgressState): ProgressState {
+  return { ...state, subnetStats: { attempted: 0, correct: 0 } }
+}
+
+export function resetAllProgress(state: ProgressState): ProgressState {
+  return { ...emptyProgress(), theme: state.theme }
+}
+
+export function exportProgressBackup(state: ProgressState, labSaves: unknown): string {
+  return JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), progress: state, labSaves }, null, 2)
+}
+
+export function importProgressBackup(raw: string): { progress: ProgressState; labSaves: Record<string, unknown> } {
+  const parsed = JSON.parse(raw) as { version?: number; progress?: Partial<ProgressState>; labSaves?: Record<string, unknown> }
+  if (!parsed || parsed.version !== 1 || !parsed.progress || typeof parsed.progress !== 'object') {
+    throw new Error('This file is not a CCNA Mastery progress backup.')
+  }
+  const progress = { ...emptyProgress(), ...parsed.progress }
+  if (progress.theme !== 'light' && progress.theme !== 'dark') progress.theme = 'dark'
+  return { progress, labSaves: parsed.labSaves && typeof parsed.labSaves === 'object' ? parsed.labSaves : {} }
 }
