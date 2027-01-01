@@ -260,8 +260,9 @@ function Packet({ reduced }: { reduced: boolean }) {
   )
 }
 
-export function Topology({ nodes, links }: { nodes: { id: string; x: number; y: number }[]; links: { a: string; b: string; label?: string }[] }) {
+export function Topology({ nodes, links, live }: { nodes: { id: string; x: number; y: number }[]; links: { a: string; b: string; label?: string }[]; live?: Record<string, boolean> }) {
   const pos = Object.fromEntries(nodes.map((n) => [n.id, n]))
+  const reduced = usePrefersReducedMotion()
   return (
     <svg viewBox="0 0 640 280" className="topo" role="img" aria-label="Lab topology">
       {links.map((link) => {
@@ -270,14 +271,16 @@ export function Topology({ nodes, links }: { nodes: { id: string; x: number; y: 
         if (!a || !b) return null
         return (
           <g key={`${link.a}-${link.b}-${link.label}`}>
-            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="var(--teal)" strokeWidth="3" />
-            {link.label && <text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 - 18} textAnchor="middle" fill="var(--gold)" fontSize="12">{link.label}</text>}
+            <line className={reduced ? undefined : 'link-flow'} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="var(--cyan)" strokeWidth="3" />
+            {!reduced && <PacketDot path={`M${a.x} ${a.y} L${b.x} ${b.y}`} reduced={false} />}
+            {link.label && <text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 - 18} textAnchor="middle" fill="var(--violet)" fontSize="12">{link.label}</text>}
           </g>
         )
       })}
       {nodes.map((node) => (
         <g key={node.id}>
-          <rect x={node.x - 52} y={node.y - 22} width="104" height="44" rx="12" fill="var(--card-2)" stroke="var(--blue)" />
+          <rect x={node.x - 52} y={node.y - 22} width="104" height="44" rx="12" fill="var(--card-2)" stroke={live?.[node.id] ? 'var(--cyan)' : 'var(--blue)'} />
+          <circle cx={node.x + 40} cy={node.y - 14} r="4" fill={live?.[node.id] ? '#34d399' : '#64748b'} />
           <text x={node.x} y={node.y + 5} textAnchor="middle" fill="var(--text)" fontSize="14">{node.id}</text>
         </g>
       ))}

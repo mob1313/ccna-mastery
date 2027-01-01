@@ -1,4 +1,4 @@
-export function ProgressRing({ value, label }: { value: number; label: string }) {
+export function ProgressRing({ value, label, display }: { value: number; label: string; display?: string }) {
   const radius = 54
   const circumference = 2 * Math.PI * radius
   const clamped = Math.max(0, Math.min(100, value))
@@ -10,7 +10,7 @@ export function ProgressRing({ value, label }: { value: number; label: string })
         <circle className="ring-value" cx="64" cy="64" r={radius} strokeDasharray={circumference} strokeDashoffset={offset} />
       </svg>
       <div className="ring-label">
-        <strong>{clamped}%</strong>
+        <strong>{display ?? `${clamped}%`}</strong>
         <span>{label}</span>
       </div>
     </div>

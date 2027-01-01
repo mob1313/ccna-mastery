@@ -47,7 +47,7 @@ export function Terminal({
   return (
     <div className="terminal">
       <div className="terminal-head">
-        <span className="terminal-title"><i aria-hidden /> IOS simulator · {active}</span>
+        <span className="terminal-title"><span className="terminal-dots" aria-hidden><i /><i /><i /></span> IOS simulator · {active}</span>
         <div className="row" style={{ margin: 0 }}>
           {devices.map((device) => (
             <button
@@ -64,6 +64,7 @@ export function Terminal({
       </div>
       <div className="terminal-body" aria-live="polite">
         {history.join('\n')}
+        <span className="caret" aria-hidden />
         <div ref={endRef} />
       </div>
       <form
