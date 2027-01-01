@@ -1,8 +1,13 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { CodeBlock } from './components/CodeBlock'
+import { Confetti } from './components/Confetti'
 import { Diagram, Topology } from './components/Diagrams'
 import { useFeedback } from './components/Feedback'
+import { Counter, Reveal, Tilt } from './components/Motion'
 import { ProgressRing } from './components/ProgressRing'
+import { RadarChart } from './components/RadarChart'
+import { StudyHeatmap } from './components/StudyHeatmap'
 import { Terminal } from './components/Terminal'
 import { blueprint, domains } from './data/blueprint'
 import { flashcards } from './data/flashcards'
@@ -43,6 +48,7 @@ const SpeedPage = lazy(() => import('./pages/PracticeModes').then((mod) => ({ de
 const GuidesPage = lazy(() => import('./pages/Guides').then((mod) => ({ default: mod.GuidesPage })))
 const GuidePage = lazy(() => import('./pages/Guides').then((mod) => ({ default: mod.GuidePage })))
 const ProgressPage = lazy(() => import('./pages/ProgressPage').then((mod) => ({ default: mod.ProgressPage })))
+const NetworkScene = lazy(() => import('./components/NetworkScene'))
 
 const navGroups = [
   { label: 'Study', items: [['/', 'Home'], ['/learn', 'Learn'], ['/labs', 'Labs'], ['/guides', 'PT guides']] },
@@ -153,7 +159,7 @@ export default function App() {
           <NavLink className="btn" to="/progress">Progress and resets</NavLink>
         </div>
       </aside>
-      <div className="main" id="main" tabIndex={-1}>
+      <main className="main" id="main" tabIndex={-1}>
         <div className="topbar">
           <button className="icon-btn mobile-toggle" onClick={() => setOpen((v) => !v)} aria-label="Open menu" aria-expanded={open}>Menu</button>
           <form
@@ -185,7 +191,7 @@ export default function App() {
           </nav>
         )}
         <div className="page" key={location.pathname}>
-          <Suspense fallback={<p className="card">Loading…</p>}>
+          <Suspense fallback={<div className="card skeleton" aria-busy="true" aria-label="Loading"><i /><i /><i /></div>}>
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/learn" element={<Learn />} />
@@ -213,7 +219,7 @@ export default function App() {
           </Routes>
           </Suspense>
         </div>
-      </div>
+      </main>
       <nav className="dock" aria-label="Mobile">
         {dock.map(([to, label]) => (
           <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => (isActive ? 'active' : '')}>{label}</NavLink>
@@ -242,20 +248,30 @@ function Home() {
   const { progress } = useProgress()
   const lastLesson = progress.lastLessonId ? lessonById[progress.lastLessonId] : undefined
   const lastLab = progress.lastLabId ? labById[progress.lastLabId] : undefined
+  const continueTo = lastLesson ? `/learn/${lastLesson.id}` : lastLab ? `/labs/${lastLab.id}` : '/learn'
   return (
     <div>
-      <section className="hero">
+      <section className="hero hero-launch">
         <div>
-          <div className="kicker">Cisco CCNA 200-301</div>
-          <h1>From first packet to exam day.</h1>
+          <div className="kicker">Cisco CCNA 200-301 · live fabric</div>
+          <h1 className="gradient-text">From first packet to exam day.</h1>
           <p className="lede">A mastery path through the current v1.1 blueprint, with break-fix labs, Packet Tracer guides, a large question bank, and an exam simulation. A v2.0 bridge covers the February 3, 2027 refresh.</p>
           <div className="row">
-            <NavLink className="btn primary" to="/learn">Start the path</NavLink>
-            <NavLink className="btn" to="/practice/sim">Sit an exam simulation</NavLink>
+            <NavLink className="btn primary" to="/learn">Start learning</NavLink>
+            <NavLink className="btn" to={continueTo}>{lastLesson || lastLab ? 'Continue' : 'Open the path'}</NavLink>
             <NavLink className="btn" to="/labs">Open the labs</NavLink>
           </div>
+          <div className="stat-row">
+            <div><strong><Counter value={stats.lessons} /></strong><span className="muted">Lessons</span></div>
+            <div><strong><Counter value={stats.labs} /></strong><span className="muted">Labs</span></div>
+            <div><strong><Counter value={stats.questions} /></strong><span className="muted">Questions</span></div>
+          </div>
         </div>
-        <Diagram id="packet-path" caption="Follow a packet from host to server." />
+        <div className="network-stage">
+          <Suspense fallback={<div className="skeleton" aria-hidden><i /><i /><i /></div>}>
+            <NetworkScene />
+          </Suspense>
+        </div>
       </section>
       <section className="card continue" style={{ marginTop: 16 }}>
         <div>
@@ -279,12 +295,16 @@ function Home() {
         </div>
       </section>
       <div className="grid cards" style={{ marginTop: 20 }}>
-        {domains.filter((d) => d.id !== 'bridge').map((domain) => (
-          <NavLink key={domain.id} to={`/learn?domain=${domain.id}`} className="card">
-            <div className="kicker">{domain.code} · {domain.weight}%</div>
-            <h3>{domain.name}</h3>
-            <p className="muted">{domain.blurb}</p>
-          </NavLink>
+        {domains.filter((d) => d.id !== 'bridge').map((domain, index) => (
+          <Reveal key={domain.id} delay={index * 40}>
+            <Tilt className="card">
+              <NavLink to={`/learn?domain=${domain.id}`}>
+                <div className="kicker">{domain.code} · {domain.weight}%</div>
+                <h3>{domain.name}</h3>
+                <p className="muted">{domain.blurb}</p>
+              </NavLink>
+            </Tilt>
+          </Reveal>
         ))}
       </div>
       <div className="grid cards" style={{ marginTop: 16 }}>
@@ -360,6 +380,7 @@ function LessonPage() {
   const { confirm, toast } = useFeedback()
   const [celebrate, setCelebrate] = useState(false)
   const [quizKey, setQuizKey] = useState(0)
+  const [readPct, setReadPct] = useState(0)
   useEffect(() => {
     if (!lesson) return
     setProgress((prev) => rememberLesson(prev, lesson.id))
@@ -369,12 +390,25 @@ function LessonPage() {
     const timer = window.setTimeout(() => setCelebrate(false), 1600)
     return () => window.clearTimeout(timer)
   }, [celebrate])
+  useEffect(() => {
+    const onScroll = () => {
+      const max = document.documentElement.scrollHeight - window.innerHeight
+      setReadPct(max > 0 ? Math.min(100, Math.round((window.scrollY / max) * 100)) : 0)
+    }
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [lesson?.id])
   if (!lesson) return <NotFound />
   const next = nextLesson(lesson.id)
   const prev = prevLesson(lesson.id)
   const savedScore = progress.quizScores[lesson.id]
+  const headings = lesson.blocks.filter((block) => block.type === 'h').map((block) => block.text)
+  const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })
   return (
+    <div className="lesson-layout">
     <article className="lesson-body">
+      <div className="read-progress" aria-hidden><span style={{ width: `${readPct}%` }} /></div>
       {celebrate && <Confetti />}
       <div className="kicker">{lesson.topics.join(' · ')} · {lesson.level}</div>
       <h1>{lesson.title}</h1>
@@ -415,19 +449,22 @@ function LessonPage() {
           Reset quiz
         </button>
       </div>
-      <div className="card">
+      <div className="card" id="objectives">
         <strong>Objectives</strong>
         <ul>{lesson.objectives.map((item) => <li key={item}>{item}</li>)}</ul>
       </div>
-      {lesson.blocks.map((block, index) => <BlockView key={index} block={block} />)}
-      <div className="card">
+      {lesson.blocks.map((block, index) => <BlockView key={index} block={block} headingId={block.type === 'h' ? `section-${index}` : undefined} />)}
+      <div className="card" id="takeaways">
         <h2>Key takeaways</h2>
         <ul>{lesson.takeaways.map((item) => <li key={item}>{item}</li>)}</ul>
       </div>
-      <div className="card">
+      <div className="card" id="traps">
         <h2>Exam traps</h2>
         {lesson.traps.map((trap) => (
-          <p key={trap.trap}><strong>{trap.trap}</strong> {trap.reality}</p>
+          <div key={trap.trap} className="callout exam" style={{ marginTop: 10 }}>
+            <strong>{trap.trap}</strong>
+            <p>{trap.reality}</p>
+          </div>
         ))}
       </div>
       {lesson.labId && <NavLink className="btn" to={`/labs/${lesson.labId}`}>Open the matching lab</NavLink>}
@@ -447,16 +484,28 @@ function LessonPage() {
         {next && <NavLink className="btn primary" to={`/learn/${next.id}`}>Next lesson</NavLink>}
       </div>
     </article>
+    <aside className="card toc" aria-label="Lesson contents">
+      <div className="kicker">On this page</div>
+      <div className="progress" style={{ margin: '10px 0' }}><span style={{ width: `${readPct}%` }} /></div>
+      <button type="button" onClick={() => jump('objectives')}>Objectives</button>
+      {headings.map((heading, index) => {
+        const blockIndex = lesson.blocks.findIndex((block, blockIndex) => block.type === 'h' && block.text === heading && lesson.blocks.slice(0, blockIndex + 1).filter((item) => item.type === 'h').length === index + 1)
+        return <button key={`${heading}-${index}`} type="button" onClick={() => jump(`section-${blockIndex}`)}>{heading}</button>
+      })}
+      <button type="button" onClick={() => jump('takeaways')}>Key takeaways</button>
+      <button type="button" onClick={() => jump('traps')}>Exam traps</button>
+    </aside>
+    </div>
   )
 }
 
-function BlockView({ block }: { block: Block }) {
+function BlockView({ block, headingId }: { block: Block; headingId?: string }) {
   if (block.type === 'p') return <p>{block.text}</p>
-  if (block.type === 'h') return <h2>{block.text}</h2>
+  if (block.type === 'h') return <h2 id={headingId}>{block.text}</h2>
   if (block.type === 'ul') return <ul>{block.items.map((item) => <li key={item}>{item}</li>)}</ul>
   if (block.type === 'ol') return <ol>{block.items.map((item) => <li key={item}>{item}</li>)}</ol>
-  if (block.type === 'note') return <div className={`note ${block.kind}`}><strong>{block.title ?? block.kind}</strong><p>{block.text}</p></div>
-  if (block.type === 'cli') return <div><div className="muted">{block.title}</div><pre className="cli">{block.code}</pre></div>
+  if (block.type === 'note') return <div className={`note callout ${block.kind}`}><strong>{block.title ?? block.kind}</strong><p>{block.text}</p></div>
+  if (block.type === 'cli') return <CodeBlock title={block.title} code={block.code} />
   if (block.type === 'deeper') return (
     <section className="deeper">
       <div className="kicker">Beyond the exam</div>
@@ -666,12 +715,22 @@ function LabPage() {
         {progress.completedLabs.includes(lab.id) && <span className="pill ok">Completed</span>}
         <button className="btn" type="button" onClick={resetThisLab}>Reset lab</button>
       </div>
-      <div className="lab-grid">
+      <div className="lab-stage">
         <div>
           <div className="card">
             <h2>Topology</h2>
             <p className="muted">{lab.topologyNote}</p>
-            <Topology nodes={nodes} links={lab.links.map((l) => ({ a: l.a, b: l.b, label: l.label }))} />
+            <Topology
+              nodes={nodes}
+              links={lab.links.map((l) => ({ a: l.a, b: l.b, label: l.label }))}
+              live={Object.fromEntries(liveDevices.map((device) => [device.name, Object.values(device.interfaces).some((iface) => !iface.shutdown && Boolean(iface.ip || iface.ipv6.length))]))}
+            />
+            <div className="device-status">
+              {liveDevices.map((device) => {
+                const up = Object.values(device.interfaces).some((iface) => !iface.shutdown && Boolean(iface.ip || iface.ipv6.length))
+                return <span key={device.name}><i className={up ? 'up' : ''} />{device.hostname} · {up ? 'addressed' : 'idle'}</span>
+              })}
+            </div>
           </div>
           <div className="card">
             <h2>Tasks</h2>
@@ -682,7 +741,7 @@ function LabPage() {
             </details>
             <button className="btn" onClick={() => setShowSolution((v) => !v)}>{showSolution ? 'Hide solution' : 'Show solution'}</button>
             {showSolution && lab.solution.map((block) => (
-              <pre key={block.device} className="cli">{block.device}{'\n'}{block.lines.join('\n')}</pre>
+              <CodeBlock key={block.device} title={block.device} code={block.lines.join('\n')} />
             ))}
           </div>
         </div>
@@ -933,27 +992,52 @@ function Dashboard() {
   return (
     <div>
       <h1>Exam readiness</h1>
-      <div className="hero">
+      <div className="hero mission">
         <div>
-          <div className="kicker">Overall</div>
+          <div className="kicker">Mission control</div>
           <ProgressRing value={ready} label="Ready" />
+          <p className="flame"><i aria-hidden /> {progress.streak} day streak</p>
           <p className="lede">Readiness blends lesson completion, quiz scores, labs, and the latest practice exam.</p>
           <NavLink className="btn" to="/progress">Review or reset progress</NavLink>
         </div>
-        <div>
-          {scores.map(({ domain, score }) => (
-            <div key={domain.id} style={{ marginBottom: 10 }}>
-              <div className="row" style={{ justifyContent: 'space-between', marginTop: 0 }}><span>{domain.name}</span><span>{score}%</span></div>
-              <div className="progress"><span style={{ width: `${score}%` }} /></div>
-            </div>
-          ))}
-        </div>
+        <RadarChart labels={['Fund.', 'Access', 'Route', 'Services', 'Security', 'Auto']} values={scores.map(({ score }) => score)} />
       </div>
       <div className="grid cards" style={{ marginTop: 16 }}>
         <div className="card"><h3>{progress.completedLessons.length}/{lessons.length}</h3><p className="muted">Lessons completed</p></div>
         <div className="card"><h3>{progress.completedLabs.length}/{labs.length}</h3><p className="muted">Labs completed</p></div>
         <div className="card"><h3>{progress.examScores.at(-1) ? `${progress.examScores.at(-1)!.score}/${progress.examScores.at(-1)!.total}` : '—'}</h3><p className="muted">Latest exam score</p></div>
         <div className="card"><h3>{progress.streak}</h3><p className="muted">Day streak</p></div>
+      </div>
+      <div className="grid cards" style={{ marginTop: 16 }}>
+        <div className="card">
+          <div className="kicker">Study activity</div>
+          <h2>Last 12 weeks</h2>
+          <StudyHeatmap days={progress.studyDays} />
+        </div>
+        <div className="card">
+          <div className="kicker">Next best action</div>
+          <h2>Keep the path moving</h2>
+          {(() => {
+            const nextLessonItem = lessons.find((lesson) => !progress.completedLessons.includes(lesson.id))
+            const nextLabItem = labs.find((lab) => !progress.completedLabs.includes(lab.id))
+            const weakest = [...scores].sort((a, b) => a.score - b.score)[0]
+            return (
+              <div className="row">
+                {nextLessonItem && <NavLink className="btn primary" to={`/learn/${nextLessonItem.id}`}>Continue {nextLessonItem.title}</NavLink>}
+                {nextLabItem && <NavLink className="btn" to={`/labs/${nextLabItem.id}`}>Open {nextLabItem.title}</NavLink>}
+                {weakest && <NavLink className="btn" to={`/practice/drill`}>Drill {weakest.domain.name}</NavLink>}
+              </div>
+            )
+          })()}
+        </div>
+      </div>
+      <div className="grid" style={{ marginTop: 16 }}>
+        {scores.map(({ domain, score }) => (
+          <div key={domain.id}>
+            <div className="row" style={{ justifyContent: 'space-between', marginTop: 0 }}><span>{domain.name}</span><span>{score}%</span></div>
+            <div className="progress"><span style={{ width: `${score}%` }} /></div>
+          </div>
+        ))}
       </div>
     </div>
   )
@@ -1093,12 +1177,3 @@ function NotFound() {
   )
 }
 
-function Confetti() {
-  return (
-    <div className="confetti" aria-hidden>
-      {Array.from({ length: 24 }).map((_, i) => (
-        <i key={i} style={{ left: `${(i * 17) % 100}%`, background: i % 2 ? 'var(--teal)' : 'var(--gold)', animationDelay: `${i * 30}ms` }} />
-      ))}
-    </div>
-  )
-}
