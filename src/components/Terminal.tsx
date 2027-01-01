@@ -7,17 +7,21 @@ export function Terminal({
   active,
   onActive,
   onChange,
+  initialHistories,
+  onHistories,
 }: {
   devices: DeviceState[]
   sessions: Record<string, Session>
   active: string
   onActive: (name: string) => void
   onChange: (name: string, session: Session) => void
+  initialHistories?: Record<string, string[]>
+  onHistories?: (histories: Record<string, string[]>) => void
 }) {
   const session = sessions[active]
   const [line, setLine] = useState('')
   const [histories, setHistories] = useState<Record<string, string[]>>(() => (
-    Object.fromEntries(devices.map((device) => [device.name, [`Connected to ${device.name}. Type ? for help.`]]))
+    initialHistories ?? Object.fromEntries(devices.map((device) => [device.name, [`Connected to ${device.name}. Type ? for help.`]]))
   ))
   const [cursor, setCursor] = useState(-1)
   const endRef = useRef<HTMLDivElement>(null)
@@ -31,7 +35,11 @@ export function Terminal({
     if (!session) return
     const result = executeLine(session, value)
     onChange(active, { ...result.session, device: { ...result.session.device } })
-    setHistories((prev) => ({ ...prev, [active]: [...(prev[active] ?? []), result.output] }))
+    setHistories((prev) => {
+      const next = { ...prev, [active]: [...(prev[active] ?? []), result.output] }
+      onHistories?.(next)
+      return next
+    })
     setLine('')
     setCursor(-1)
   }
@@ -39,10 +47,16 @@ export function Terminal({
   return (
     <div className="terminal">
       <div className="terminal-head">
-        <span>IOS simulator</span>
+        <span className="terminal-title"><i aria-hidden /> IOS simulator · {active}</span>
         <div className="row" style={{ margin: 0 }}>
           {devices.map((device) => (
-            <button key={device.name} className={`icon-btn ${device.name === active ? 'primary' : ''}`} onClick={() => { onActive(device.name); setLine(''); setCursor(-1) }}>
+            <button
+              key={device.name}
+              type="button"
+              className={`icon-btn ${device.name === active ? 'primary' : ''}`}
+              aria-pressed={device.name === active}
+              onClick={() => { onActive(device.name); setLine(''); setCursor(-1) }}
+            >
               {device.name}
             </button>
           ))}
