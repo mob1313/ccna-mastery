@@ -10,7 +10,7 @@
     "build:pages": "tsc -b && BASE_PATH=/ccna-mastery/ OUT_DIR=docs vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "npx --yes tsx --test src/lib/cli.test.ts src/lib/subnet.test.ts src/lib/progress.test.ts src/lib/content.test.ts"
+    "test": "npx --yes tsx --test src/lib/cli.test.ts src/lib/subnet.test.ts src/lib/progress.test.ts src/lib/labStore.test.ts src/lib/content.test.ts"
   },
   "dependencies": {
     "react": "^19.3.1",

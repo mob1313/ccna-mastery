@@ -10,6 +10,7 @@ A static study site for Cisco CCNA 200-301.
 - A 1,000+ question bank with domain and difficulty filters, a weak-area drill, a timed subnetting speed-run, and a blueprint-weighted exam simulation
 - Go deeper notes, marked beyond the exam, on STP, OSPF, subnetting, ACLs, QoS, wireless RF, and automation
 - Local progress tracking, readiness dashboard, glossary, cheat sheets, and 30/60/90-day plans
+- A Progress page for targeted resets, a double-confirmed full reset, and JSON export or import of progress and saved lab state
 
 The production build is fully static. Client-side routes use hash URLs such as `/#/learn/ospf`, so a refresh on GitHub Pages does not 404. `404.html` also rewrites an old path URL into the matching hash route.
 
@@ -57,4 +58,4 @@ Keep `docs/.nojekyll` in the repository so GitHub Pages serves the Vite build as
 
 The optional workflow in `.github/workflows/deploy.yml` runs only when started manually. It tests the project and rebuilds `docs/`; it does not publish the site.
 
-Progress is stored in the browser with `localStorage`. No account or server is required.
+Progress is stored in the browser with `localStorage`. Lab simulator sessions are saved under `ccna-mastery-lab-sessions-v1` so a lab can resume, and a lab reset clears that save. No account or server is required. Open **Progress** to reset a lesson, quiz, lab, domain, exam history, flashcards, streak, or subnet stats, or to reset everything after typing RESET.
