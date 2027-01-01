@@ -3,6 +3,8 @@ import { NavLink } from 'react-router-dom'
 import { QuestionInput, correctValue, describeAnswer, formatTime, grade } from '../components/QuestionWidgets'
 import { domains } from '../data/blueprint'
 import { buildExam, buildWeakDrill, filterQuestions, questionBank, readinessVerdict } from '../data/questions'
+import { useFeedback } from '../components/Feedback'
+import { resetExamHistory, resetSubnetStats } from '../lib/progress'
 import { answersMatch, generateSubnetProblem, type SubnetProblem } from '../lib/subnet'
 import { useProgress } from '../state'
 import type { ExamQuestion } from '../types'
@@ -65,7 +67,8 @@ export function BankPage() {
 }
 
 function SessionExam({ title, intro, build, minutes, verdict }: { title: string; intro: string; build: () => ExamQuestion[]; minutes: number; verdict?: boolean }) {
-  const { setProgress } = useProgress()
+  const { progress, setProgress } = useProgress()
+  const { confirm, toast } = useFeedback()
   const [exam, setExam] = useState<ExamQuestion[] | null>(null)
   const [index, setIndex] = useState(0)
   const [answers, setAnswers] = useState<Record<string, unknown>>({})
@@ -103,7 +106,25 @@ function SessionExam({ title, intro, build, minutes, verdict }: { title: string;
       <div className="card">
         <h1>{title}</h1>
         <p>{intro}</p>
-        <button className="btn primary" type="button" onClick={() => { setExam(build()); setAnswers({}); setIndex(0); setDone(false); setLeft(minutes * 60) }}>Start</button>
+        <div className="row">
+          <button className="btn primary" type="button" onClick={() => { setExam(build()); setAnswers({}); setIndex(0); setDone(false); setLeft(minutes * 60) }}>Start</button>
+          <button
+            className="btn"
+            type="button"
+            onClick={() => confirm({
+              title: 'Reset exam history',
+              body: 'This clears every saved practice exam, simulation, and drill score. Lessons, labs, flashcards, streaks, and subnet stats stay.',
+              confirmLabel: 'Reset exams',
+              onConfirm: () => {
+                setProgress((prev) => resetExamHistory(prev))
+                toast('Exam history was cleared.')
+              },
+            })}
+          >
+            Reset exam history
+          </button>
+        </div>
+        <p className="muted">{progress.examScores.length} saved attempt{progress.examScores.length === 1 ? '' : 's'}</p>
       </div>
     )
   }
@@ -192,7 +213,8 @@ export function DrillPage() {
 }
 
 export function SpeedPage() {
-  const { setProgress } = useProgress()
+  const { progress, setProgress } = useProgress()
+  const { confirm, toast } = useFeedback()
   const [running, setRunning] = useState(false)
   const [started, setStarted] = useState(0)
   const [elapsed, setElapsed] = useState(0)
@@ -214,6 +236,22 @@ export function SpeedPage() {
       <div className="kicker">Subnetting speed-run</div>
       <h1>10 problems, one clock</h1>
       <p className="muted">Answer network, broadcast, host count, mask, prefix, membership, or VLSM questions as fast as you can. The clock starts with the first problem.</p>
+      <p className="muted">Subnet stats: {progress.subnetStats.correct} correct of {progress.subnetStats.attempted} attempted</p>
+      <button
+        className="btn"
+        type="button"
+        onClick={() => confirm({
+          title: 'Reset subnetting stats',
+          body: 'This clears subnetting attempts and correct answers from the trainer and the speed-run. Lessons, labs, exams, flashcards, and streaks stay.',
+          confirmLabel: 'Reset subnet stats',
+          onConfirm: () => {
+            setProgress((prev) => resetSubnetStats(prev))
+            toast('Subnetting stats were cleared.')
+          },
+        })}
+      >
+        Reset subnet stats
+      </button>
       {!running && !finished && <button className="btn primary" type="button" onClick={() => { setRunning(true); setStarted(Date.now()); setElapsed(0); setDone(0); setCorrect(0); setLog([]); setProblem(generateSubnetProblem()); setAnswer('') }}>Start speed-run</button>}
       {running && !finished && (
         <div>
