@@ -13,6 +13,8 @@
     "test": "npx --yes tsx --test src/lib/cli.test.ts src/lib/subnet.test.ts src/lib/progress.test.ts src/lib/labStore.test.ts src/lib/content.test.ts"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^6.0.2",
+    "@fontsource/jetbrains-mono": "^6.0.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.8"
