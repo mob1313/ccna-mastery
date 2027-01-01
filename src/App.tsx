@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Diagram, Topology } from './components/Diagrams'
+import { useFeedback } from './components/Feedback'
+import { ProgressRing } from './components/ProgressRing'
 import { Terminal } from './components/Terminal'
 import { blueprint, domains } from './data/blueprint'
 import { flashcards } from './data/flashcards'
@@ -12,7 +14,23 @@ import { distractorReasons } from './data/distractors'
 import { type Session } from './lib/cli'
 import { bootLabSessions, syncLabNeighbors } from './lib/labBoot'
 import { evaluateCheck } from './lib/labCheck'
-import { domainReadiness, markLab, markLesson, overallReadiness, recordQuiz, reviewCard } from './lib/progress'
+import { clearLabSave, clearLabSaves, restoredLab, restoredSessions, saveLabState } from './lib/labStore'
+import {
+  domainReadiness,
+  markLab,
+  markLesson,
+  overallReadiness,
+  recordQuiz,
+  rememberLab,
+  rememberLesson,
+  resetDomain,
+  resetFlashcards,
+  resetLab,
+  resetLesson,
+  resetLessonQuiz,
+  resetSubnetStats,
+  reviewCard,
+} from './lib/progress'
 import { answersMatch, generateSubnetProblem, type SubnetProblem } from './lib/subnet'
 import { useProgress } from './state'
 import type { Block, QuizItem } from './types'
@@ -24,19 +42,49 @@ const DrillPage = lazy(() => import('./pages/PracticeModes').then((mod) => ({ de
 const SpeedPage = lazy(() => import('./pages/PracticeModes').then((mod) => ({ default: mod.SpeedPage })))
 const GuidesPage = lazy(() => import('./pages/Guides').then((mod) => ({ default: mod.GuidesPage })))
 const GuidePage = lazy(() => import('./pages/Guides').then((mod) => ({ default: mod.GuidePage })))
+const ProgressPage = lazy(() => import('./pages/ProgressPage').then((mod) => ({ default: mod.ProgressPage })))
 
-const nav = [
+const navGroups = [
+  { label: 'Study', items: [['/', 'Home'], ['/learn', 'Learn'], ['/labs', 'Labs'], ['/guides', 'PT guides']] },
+  { label: 'Practice', items: [['/practice', 'Practice'], ['/dashboard', 'Dashboard'], ['/progress', 'Progress']] },
+  { label: 'Reference', items: [['/planner', 'Planner'], ['/glossary', 'Glossary'], ['/cheatsheets', 'Cheat sheets'], ['/blueprint', 'Blueprint']] },
+] as const
+
+const dock = [
   ['/', 'Home'],
   ['/learn', 'Learn'],
   ['/labs', 'Labs'],
-  ['/guides', 'PT guides'],
   ['/practice', 'Practice'],
-  ['/dashboard', 'Dashboard'],
-  ['/planner', 'Planner'],
-  ['/glossary', 'Glossary'],
-  ['/cheatsheets', 'Cheat sheets'],
-  ['/blueprint', 'Blueprint'],
+  ['/progress', 'Progress'],
 ] as const
+
+const sectionLabels: Record<string, string> = {
+  learn: 'Learn',
+  labs: 'Labs',
+  guides: 'PT guides',
+  practice: 'Practice',
+  dashboard: 'Dashboard',
+  planner: 'Planner',
+  glossary: 'Glossary',
+  cheatsheets: 'Cheat sheets',
+  blueprint: 'Blueprint',
+  search: 'Search',
+  progress: 'Progress',
+}
+
+const practiceLabels: Record<string, string> = {
+  bank: 'Question bank',
+  subnet: 'Subnetting trainer',
+  speed: 'Speed-run',
+  flashcards: 'Flashcards',
+  exam: 'Practice exam',
+  sim: 'Exam simulation',
+  drill: 'Weak-area drill',
+}
+
+function freshHistories(names: string[]) {
+  return Object.fromEntries(names.map((name) => [name, [`Connected to ${name}. Type ? for help.`]]))
+}
 
 export default function App() {
   const [open, setOpen] = useState(false)
@@ -58,9 +106,12 @@ export default function App() {
       '/cheatsheets': 'Cheat sheets · CCNA Mastery',
       '/blueprint': 'Blueprint · CCNA Mastery',
       '/search': 'Search · CCNA Mastery',
+      '/progress': 'Progress and settings · CCNA Mastery',
     }
     document.title = titles[location.pathname] ?? 'CCNA Mastery'
   }, [location.pathname])
+
+  const crumbs = breadcrumbs(location.pathname)
 
   return (
     <div className="shell">
@@ -84,16 +135,22 @@ export default function App() {
           </div>
         </div>
         <nav className="nav" aria-label="Primary">
-          {nav.map(([to, label]) => (
-            <NavLink key={to} to={to} end={to === '/'} onClick={() => setOpen(false)} className={({ isActive }) => (isActive ? 'active' : '')}>
-              {label}
-            </NavLink>
+          {navGroups.map((group) => (
+            <div key={group.label}>
+              <div className="nav-label">{group.label}</div>
+              {group.items.map(([to, label]) => (
+                <NavLink key={to} to={to} end={to === '/'} onClick={() => setOpen(false)} className={({ isActive }) => (isActive ? 'active' : '')}>
+                  {label}
+                </NavLink>
+              ))}
+            </div>
           ))}
         </nav>
         <div className="card">
           <div className="kicker">Streak</div>
           <strong>{progress.streak} day{progress.streak === 1 ? '' : 's'}</strong>
           <p className="muted">{progress.completedLessons.length} lesson{progress.completedLessons.length === 1 ? '' : 's'} · {progress.completedLabs.length} lab{progress.completedLabs.length === 1 ? '' : 's'}</p>
+          <NavLink className="btn" to="/progress">Progress and resets</NavLink>
         </div>
       </aside>
       <div className="main" id="main" tabIndex={-1}>
@@ -117,6 +174,16 @@ export default function App() {
             {progress.theme === 'dark' ? 'Light' : 'Dark'}
           </button>
         </div>
+        {crumbs.length > 0 && (
+          <nav className="crumbs" aria-label="Breadcrumb">
+            {crumbs.map((crumb, index) => (
+              <span key={`${crumb.label}-${index}`}>
+                {index > 0 && <span aria-hidden> / </span>}
+                {crumb.to ? <NavLink to={crumb.to}>{crumb.label}</NavLink> : <span aria-current="page">{crumb.label}</span>}
+              </span>
+            ))}
+          </nav>
+        )}
         <div className="page" key={location.pathname}>
           <Suspense fallback={<p className="card">Loading…</p>}>
           <Routes>
@@ -141,16 +208,40 @@ export default function App() {
             <Route path="/cheatsheets" element={<CheatPage />} />
             <Route path="/blueprint" element={<BlueprintPage />} />
             <Route path="/search" element={<SearchPage />} />
+            <Route path="/progress" element={<ProgressPage />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
           </Suspense>
         </div>
       </div>
+      <nav className="dock" aria-label="Mobile">
+        {dock.map(([to, label]) => (
+          <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => (isActive ? 'active' : '')}>{label}</NavLink>
+        ))}
+      </nav>
     </div>
   )
 }
 
+function breadcrumbs(pathname: string) {
+  const parts = pathname.split('/').filter(Boolean)
+  if (!parts.length) return []
+  const items: { label: string; to?: string }[] = [{ label: 'Home', to: '/' }]
+  const section = parts[0]
+  items.push({ label: sectionLabels[section] ?? section, to: parts[1] ? `/${section}` : undefined })
+  if (parts[1]) {
+    if (section === 'learn') items.push({ label: lessonById[parts[1]]?.title ?? parts[1] })
+    else if (section === 'labs' || section === 'guides') items.push({ label: labById[parts[1]]?.title ?? parts[1] })
+    else if (section === 'practice') items.push({ label: practiceLabels[parts[1]] ?? parts[1] })
+    else items.push({ label: parts[1] })
+  }
+  return items
+}
+
 function Home() {
+  const { progress } = useProgress()
+  const lastLesson = progress.lastLessonId ? lessonById[progress.lastLessonId] : undefined
+  const lastLab = progress.lastLabId ? labById[progress.lastLabId] : undefined
   return (
     <div>
       <section className="hero">
@@ -165,6 +256,27 @@ function Home() {
           </div>
         </div>
         <Diagram id="packet-path" caption="Follow a packet from host to server." />
+      </section>
+      <section className="card continue" style={{ marginTop: 16 }}>
+        <div>
+          <div className="kicker">Continue</div>
+          {lastLesson || lastLab ? (
+            <>
+              <h2>Pick up where you left off</h2>
+              <p className="muted">{lastLesson ? lastLesson.title : 'No lesson opened yet'}{lastLab ? ` · ${lastLab.title}` : ''}</p>
+            </>
+          ) : (
+            <>
+              <h2>No recent lesson or lab yet</h2>
+              <p className="muted">Open a lesson or a lab and this card will bring you back to it.</p>
+            </>
+          )}
+        </div>
+        <div className="row" style={{ marginTop: 0 }}>
+          {lastLesson && <NavLink className="btn primary" to={`/learn/${lastLesson.id}`}>Continue lesson</NavLink>}
+          {lastLab && <NavLink className="btn" to={`/labs/${lastLab.id}`}>Continue lab</NavLink>}
+          {!lastLesson && !lastLab && <NavLink className="btn primary" to="/learn">Start the first lesson</NavLink>}
+        </div>
       </section>
       <div className="grid cards" style={{ marginTop: 20 }}>
         {domains.filter((d) => d.id !== 'bridge').map((domain) => (
@@ -186,10 +298,12 @@ function Home() {
 }
 
 function Learn() {
-  const { progress } = useProgress()
+  const { progress, setProgress } = useProgress()
+  const { confirm, toast } = useFeedback()
   const params = new URLSearchParams(useLocation().search)
   const domain = params.get('domain')
   const list = domain ? lessons.filter((l) => l.domain === domain) : lessons
+  const domainMeta = domains.find((item) => item.id === domain)
   return (
     <div>
       <h1>Learning path</h1>
@@ -198,7 +312,31 @@ function Learn() {
         <NavLink className="btn" to="/learn">All</NavLink>
         {domains.map((d) => <NavLink key={d.id} className="btn" to={`/learn?domain=${d.id}`}>{d.name}</NavLink>)}
       </div>
-      {!list.length && <p className="card">No lessons match that domain.</p>}
+      {domainMeta && domainMeta.id !== 'bridge' && (
+        <div className="row">
+          <button
+            className="btn"
+            type="button"
+            onClick={() => {
+              const lessonIds = lessons.filter((item) => item.domain === domainMeta.id).map((item) => item.id)
+              const labIds = labs.filter((item) => item.domain === domainMeta.id).map((item) => item.id)
+              confirm({
+                title: `Reset ${domainMeta.name}`,
+                body: `This clears ${lessonIds.length} lessons, their quiz scores, ${labIds.length} labs, and the saved simulator state for those labs in ${domainMeta.name}. Other domains, exam history, flashcards, streaks, and subnet stats stay.`,
+                confirmLabel: 'Reset domain',
+                onConfirm: () => {
+                  setProgress((prev) => resetDomain(prev, lessonIds, labIds))
+                  clearLabSaves(labIds)
+                  toast(`${domainMeta.name} progress was reset.`)
+                },
+              })
+            }}
+          >
+            Reset {domainMeta.name}
+          </button>
+        </div>
+      )}
+      {!list.length && <div className="card empty"><h2>No lessons match that domain</h2><p className="muted">Choose another domain, or open the full learning path.</p></div>}
       <div className="grid" style={{ marginTop: 16 }}>
         {list.map((lesson, index) => (
           <NavLink key={lesson.id} to={`/learn/${lesson.id}`} className="card">
@@ -218,22 +356,65 @@ function Learn() {
 function LessonPage() {
   const { id = '' } = useParams()
   const lesson = lessonById[id]
-  const { setProgress } = useProgress()
+  const { progress, setProgress } = useProgress()
+  const { confirm, toast } = useFeedback()
   const [celebrate, setCelebrate] = useState(false)
+  const [quizKey, setQuizKey] = useState(0)
+  useEffect(() => {
+    if (!lesson) return
+    setProgress((prev) => rememberLesson(prev, lesson.id))
+  }, [lesson, setProgress])
   useEffect(() => {
     if (!celebrate) return
-    const id = window.setTimeout(() => setCelebrate(false), 1600)
-    return () => window.clearTimeout(id)
+    const timer = window.setTimeout(() => setCelebrate(false), 1600)
+    return () => window.clearTimeout(timer)
   }, [celebrate])
   if (!lesson) return <NotFound />
   const next = nextLesson(lesson.id)
   const prev = prevLesson(lesson.id)
+  const savedScore = progress.quizScores[lesson.id]
   return (
     <article className="lesson-body">
       {celebrate && <Confetti />}
       <div className="kicker">{lesson.topics.join(' · ')} · {lesson.level}</div>
       <h1>{lesson.title}</h1>
       <p className="lede">{lesson.summary}</p>
+      <div className="row">
+        {progress.completedLessons.includes(lesson.id) && <span className="pill ok">Completed</span>}
+        {savedScore !== undefined && <span className="pill">Quiz {Math.round(savedScore * 100)}%</span>}
+        <button
+          className="btn"
+          type="button"
+          onClick={() => confirm({
+            title: 'Reset lesson',
+            body: `This clears completion and the quiz score for ${lesson.title}. Other lessons, labs, exams, flashcards, streaks, and subnet stats stay.`,
+            confirmLabel: 'Reset lesson',
+            onConfirm: () => {
+              setProgress((prev) => resetLesson(prev, lesson.id))
+              setQuizKey((value) => value + 1)
+              toast('Lesson progress and quiz score were cleared.')
+            },
+          })}
+        >
+          Reset lesson
+        </button>
+        <button
+          className="btn"
+          type="button"
+          onClick={() => confirm({
+            title: 'Reset lesson quiz',
+            body: `This clears only the quiz score for ${lesson.title}. Lesson completion and every other record stay.`,
+            confirmLabel: 'Reset quiz',
+            onConfirm: () => {
+              setProgress((prev) => resetLessonQuiz(prev, lesson.id))
+              setQuizKey((value) => value + 1)
+              toast('Lesson quiz score was cleared.')
+            },
+          })}
+        >
+          Reset quiz
+        </button>
+      </div>
       <div className="card">
         <strong>Objectives</strong>
         <ul>{lesson.objectives.map((item) => <li key={item}>{item}</li>)}</ul>
@@ -251,10 +432,14 @@ function LessonPage() {
       </div>
       {lesson.labId && <NavLink className="btn" to={`/labs/${lesson.labId}`}>Open the matching lab</NavLink>}
       <Quiz
+        key={quizKey}
         items={lesson.quiz}
         onScore={(score) => {
           setProgress((prev) => recordQuiz(markLesson(prev, lesson.id), lesson.id, score))
-          if (score >= 0.67) setCelebrate(true)
+          if (score >= 0.67) {
+            setCelebrate(true)
+            toast('Lesson quiz saved.')
+          }
         }}
       />
       <div className="row">
@@ -351,11 +536,13 @@ function Quiz({ items, onScore }: { items: QuizItem[]; onScore: (score: number) 
 }
 
 function Labs() {
-  const { progress } = useProgress()
+  const { progress, setProgress } = useProgress()
+  const { confirm, toast } = useFeedback()
   const params = new URLSearchParams(useLocation().search)
   const domain = params.get('domain')
   const kind = params.get('kind')
   const list = labs.filter((lab) => (!domain || lab.domain === domain) && (!kind || lab.kind === kind))
+  const domainMeta = domains.find((item) => item.id === domain)
   return (
     <div>
       <h1>Hands-on labs</h1>
@@ -368,7 +555,31 @@ function Labs() {
         <NavLink className="btn" to="/labs">All</NavLink>
         {domains.filter((d) => d.id !== 'bridge').map((d) => <NavLink key={d.id} className="btn" to={`/labs?domain=${d.id}`}>{d.name}</NavLink>)}
       </div>
-      {!list.length && <p className="card">No labs match that domain.</p>}
+      {domainMeta && (
+        <div className="row">
+          <button
+            className="btn"
+            type="button"
+            onClick={() => {
+              const lessonIds = lessons.filter((item) => item.domain === domainMeta.id).map((item) => item.id)
+              const labIds = labs.filter((item) => item.domain === domainMeta.id).map((item) => item.id)
+              confirm({
+                title: `Reset ${domainMeta.name}`,
+                body: `This clears ${lessonIds.length} lessons, their quiz scores, ${labIds.length} labs, and the saved simulator state for those labs in ${domainMeta.name}. Other domains, exam history, flashcards, streaks, and subnet stats stay.`,
+                confirmLabel: 'Reset domain',
+                onConfirm: () => {
+                  setProgress((prev) => resetDomain(prev, lessonIds, labIds))
+                  clearLabSaves(labIds)
+                  toast(`${domainMeta.name} progress was reset.`)
+                },
+              })
+            }}
+          >
+            Reset {domainMeta.name}
+          </button>
+        </div>
+      )}
+      {!list.length && <div className="card empty"><h2>No labs match that filter</h2><p className="muted">Clear the domain or break-fix filter to see the full lab list.</p></div>}
       <div className="grid cards">
         {list.map((lab) => (
           <NavLink key={lab.id} to={`/labs/${lab.id}`} className="card">
@@ -391,16 +602,34 @@ function LabRoute() {
 function LabPage() {
   const { id = '' } = useParams()
   const lab = labById[id]
-  const { setProgress } = useProgress()
-  const [sessions, setSessions] = useState<Record<string, Session>>(() => (lab ? bootLabSessions(lab) : {}))
+  const { progress, setProgress } = useProgress()
+  const { confirm, toast } = useFeedback()
+  const names = lab?.devices.map((device) => device.name) ?? []
+  const [sessions, setSessions] = useState<Record<string, Session>>(() => {
+    if (!lab || lab.mode === 'json') return {}
+    return restoredSessions(lab.id, names) ?? bootLabSessions(lab)
+  })
+  const [histories, setHistories] = useState<Record<string, string[]>>(() => {
+    if (!lab || lab.mode === 'json') return {}
+    return restoredLab(lab.id)?.histories ?? freshHistories(names)
+  })
   const [active, setActive] = useState(lab?.devices[0]?.name ?? '')
   const [showSolution, setShowSolution] = useState(false)
   const [celebrate, setCelebrate] = useState(false)
+  const [bootKey, setBootKey] = useState(0)
+  useEffect(() => {
+    if (!lab) return
+    setProgress((prev) => rememberLab(prev, lab.id))
+  }, [lab, setProgress])
   useEffect(() => {
     if (!celebrate) return
-    const id = window.setTimeout(() => setCelebrate(false), 1600)
-    return () => window.clearTimeout(id)
+    const timer = window.setTimeout(() => setCelebrate(false), 1600)
+    return () => window.clearTimeout(timer)
   }, [celebrate])
+  useEffect(() => {
+    if (!lab || lab.mode === 'json' || !Object.keys(sessions).length) return
+    saveLabState(lab.id, { sessions, histories })
+  }, [lab, sessions, histories])
   if (!lab) return <NotFound />
   if (lab.mode === 'json') return <JsonLab lab={lab} />
   const liveDevices = Object.values(sessions).map((s) => s.device)
@@ -410,13 +639,33 @@ function LabPage() {
   }))
   const allPass = results.every((r) => r.pass)
   const nodes = layoutNodes(lab.devices.map((d) => d.name), lab.links)
+  const resetThisLab = () => confirm({
+    title: 'Reset lab',
+    body: `This clears completion for ${lab.title} and deletes its saved simulator state, so the lab starts fresh. Other labs stay.`,
+    confirmLabel: 'Reset lab',
+    onConfirm: () => {
+      setProgress((prev) => resetLab(prev, lab.id))
+      clearLabSave(lab.id)
+      const next = bootLabSessions(lab)
+      setSessions(next)
+      setHistories(freshHistories(lab.devices.map((device) => device.name)))
+      setActive(lab.devices[0]?.name ?? '')
+      setShowSolution(false)
+      setBootKey((value) => value + 1)
+      toast('Lab reset. The simulator starts fresh.')
+    },
+  })
   return (
     <div>
       {celebrate && <Confetti />}
       <div className="kicker">{lab.kind === 'troubleshoot' ? 'Break-fix' : 'Build'} · {lab.difficulty} · {lab.minutes} min</div>
       <h1>{lab.title}</h1>
       <p className="lede">{lab.scenario}</p>
-      <p><NavLink className="btn" to={`/guides/${lab.id}`}>Open the Packet Tracer and CML guide</NavLink></p>
+      <div className="row">
+        <NavLink className="btn" to={`/guides/${lab.id}`}>Open the Packet Tracer and CML guide</NavLink>
+        {progress.completedLabs.includes(lab.id) && <span className="pill ok">Completed</span>}
+        <button className="btn" type="button" onClick={resetThisLab}>Reset lab</button>
+      </div>
       <div className="lab-grid">
         <div>
           <div className="card">
@@ -439,11 +688,14 @@ function LabPage() {
         </div>
         <div>
           <Terminal
+            key={bootKey}
             devices={liveDevices}
             sessions={sessions}
             active={active}
             onActive={setActive}
             onChange={(name, session) => setSessions((prev) => syncLabNeighbors(lab, { ...prev, [name]: session }))}
+            initialHistories={histories}
+            onHistories={setHistories}
           />
           <div className="card" style={{ marginTop: 12 }}>
             <h2>Objectives</h2>
@@ -456,6 +708,7 @@ function LabPage() {
               onClick={() => {
                 setProgress((prev) => markLab(prev, lab.id))
                 setCelebrate(true)
+                toast('Lab marked complete.')
               }}
             >
               {allPass ? 'Mark lab complete' : 'Finish the objectives'}
@@ -479,15 +732,40 @@ function layoutNodes(deviceNames: string[], links: { a: string; b: string }[]) {
 }
 
 function JsonLab({ lab }: { lab: NonNullable<typeof labById[string]> }) {
-  const { setProgress } = useProgress()
-  const [answer, setAnswer] = useState('')
+  const { progress, setProgress } = useProgress()
+  const { confirm, toast } = useFeedback()
+  const [answer, setAnswer] = useState(() => restoredLab(lab.id)?.answer ?? '')
   const [result, setResult] = useState<string | null>(null)
   const expected = (lab.jsonAnswer ?? '').trim().toLowerCase()
+  useEffect(() => {
+    saveLabState(lab.id, { sessions: {}, histories: {}, answer })
+  }, [lab.id, answer])
   return (
     <div>
       <div className="kicker">{lab.difficulty} · {lab.minutes} min</div>
       <h1>{lab.title}</h1>
       <p className="lede">{lab.scenario}</p>
+      <div className="row">
+        {progress.completedLabs.includes(lab.id) && <span className="pill ok">Completed</span>}
+        <button
+          className="btn"
+          type="button"
+          onClick={() => confirm({
+            title: 'Reset lab',
+            body: `This clears completion for ${lab.title} and deletes its saved answer, so the lab starts fresh. Other labs stay.`,
+            confirmLabel: 'Reset lab',
+            onConfirm: () => {
+              setProgress((prev) => resetLab(prev, lab.id))
+              clearLabSave(lab.id)
+              setAnswer('')
+              setResult(null)
+              toast('Lab reset. The saved answer was cleared.')
+            },
+          })}
+        >
+          Reset lab
+        </button>
+      </div>
       <div className="card">
         <h2>Tasks</h2>
         <ol>{lab.tasks.map((task) => <li key={task}>{task}</li>)}</ol>
@@ -503,7 +781,10 @@ function JsonLab({ lab }: { lab: NonNullable<typeof labById[string]> }) {
           event.preventDefault()
           const ok = answer.trim().toLowerCase() === expected
           setResult(ok ? 'Correct. The answer matches the payload.' : 'Not yet. Read each key in the payload, then try again.')
-          if (ok) setProgress((prev) => markLab(prev, lab.id))
+          if (ok) {
+            setProgress((prev) => markLab(prev, lab.id))
+            toast('Lab marked complete.')
+          }
         }}
       >
         <input className="search" value={answer} onChange={(event) => setAnswer(event.target.value)} aria-label="JSON lab answer" placeholder="R1 Gi0/0 false" />
@@ -533,6 +814,7 @@ function Practice() {
 
 function SubnetPage() {
   const { progress, setProgress } = useProgress()
+  const { confirm, toast } = useFeedback()
   const [problem, setProblem] = useState<SubnetProblem>(() => generateSubnetProblem())
   const [answer, setAnswer] = useState('')
   const [result, setResult] = useState<string | null>(null)
@@ -559,6 +841,21 @@ function SubnetPage() {
         <input className="search" style={{ maxWidth: 280 }} value={answer} onChange={(e) => setAnswer(e.target.value)} aria-label="Subnet answer" />
         <button className="btn primary" type="submit" disabled={checked}>Check</button>
         <button className="btn" type="button" onClick={() => { setProblem(generateSubnetProblem()); setAnswer(''); setResult(null); setChecked(false) }}>Next problem</button>
+        <button
+          className="btn"
+          type="button"
+          onClick={() => confirm({
+            title: 'Reset subnetting stats',
+            body: 'This clears subnetting attempts and correct answers from the trainer and the speed-run. Lessons, labs, exams, flashcards, and streaks stay.',
+            confirmLabel: 'Reset subnet stats',
+            onConfirm: () => {
+              setProgress((prev) => resetSubnetStats(prev))
+              toast('Subnetting stats were cleared.')
+            },
+          })}
+        >
+          Reset subnet stats
+        </button>
       </form>
       {result && <p>{result}</p>}
     </div>
@@ -567,15 +864,24 @@ function SubnetPage() {
 
 function FlashPage() {
   const { progress, setProgress } = useProgress()
+  const { confirm, toast } = useFeedback()
   const due = flashcards.filter((card) => (progress.flashcards[card.id]?.due ?? 0) <= Date.now())
   const deck = due.length ? due : flashcards
   const [index, setIndex] = useState(0)
   const [flipped, setFlipped] = useState(false)
   const card = deck[index % deck.length]
+  if (!card) {
+    return (
+      <div className="card empty">
+        <h1>Flashcards</h1>
+        <p className="muted">The deck is empty.</p>
+      </div>
+    )
+  }
   return (
     <div>
       <h1>Flashcards</h1>
-      <p className="muted">{due.length} due now · {flashcards.length} in the deck</p>
+      <p className="muted">{due.length} due now · {flashcards.length} in the deck · {Object.keys(progress.flashcards).length} scheduled</p>
       <button type="button" className="card flash" onClick={() => setFlipped((v) => !v)} aria-pressed={flipped}>
         {flipped ? card.back : card.front}
       </button>
@@ -593,6 +899,23 @@ function FlashPage() {
             {['Again', 'Hard', 'Good', 'Easy'][quality]}
           </button>
         ))}
+        <button
+          className="btn"
+          type="button"
+          onClick={() => confirm({
+            title: 'Reset flashcards',
+            body: 'This clears spaced-repetition ease, interval, due date, and review count for every flashcard. Lessons, labs, exams, streaks, and subnet stats stay.',
+            confirmLabel: 'Reset flashcards',
+            onConfirm: () => {
+              setProgress((prev) => resetFlashcards(prev))
+              setIndex(0)
+              setFlipped(false)
+              toast('Flashcard scheduling was cleared.')
+            },
+          })}
+        >
+          Reset flashcards
+        </button>
       </div>
     </div>
   )
@@ -613,8 +936,9 @@ function Dashboard() {
       <div className="hero">
         <div>
           <div className="kicker">Overall</div>
-          <h2 style={{ fontSize: '4rem', margin: 0 }}>{ready}%</h2>
+          <ProgressRing value={ready} label="Ready" />
           <p className="lede">Readiness blends lesson completion, quiz scores, labs, and the latest practice exam.</p>
+          <NavLink className="btn" to="/progress">Review or reset progress</NavLink>
         </div>
         <div>
           {scores.map(({ domain, score }) => (
@@ -683,7 +1007,7 @@ function GlossaryPage() {
       <h1>Glossary</h1>
       <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter terms" aria-label="Filter glossary" />
       <div className="grid" style={{ marginTop: 16 }}>
-        {!list.length && <p className="card">No glossary terms match that filter.</p>}
+        {!list.length && <div className="card empty"><h2>No glossary terms match</h2><p className="muted">Try a shorter term such as OSPF, VLAN, or NAT.</p></div>}
         {list.map((item) => (
           <div key={item.term} className="card"><h3>{item.term}</h3><p className="muted">{item.definition}</p></div>
         ))}
@@ -744,9 +1068,9 @@ function SearchPage() {
   return (
     <div>
       <h1>Search</h1>
-      {!q && <p className="card">Type a lesson, lab, command, or glossary term in the search box.</p>}
+      {!q && <div className="card empty"><h2>Search the course</h2><p className="muted">Type a lesson, lab, command, or glossary term in the search box.</p></div>}
       {q && <p className="muted">Results for “{q}”</p>}
-      {q && !lessonHits.length && !labHits.length && !termHits.length && !cmdHits.length && <p className="card">No matches. Try a shorter term such as OSPF, VLAN, or NAT.</p>}
+      {q && !lessonHits.length && !labHits.length && !termHits.length && !cmdHits.length && <div className="card empty"><h2>No matches</h2><p className="muted">Try a shorter term such as OSPF, VLAN, or NAT.</p></div>}
       {q && <h2>Lessons</h2>}
       {lessonHits.map((l) => <p key={l.id}><NavLink to={`/learn/${l.id}`}>{l.title}</NavLink></p>)}
       {q && <h2>Labs</h2>}
@@ -761,8 +1085,9 @@ function SearchPage() {
 
 function NotFound() {
   return (
-    <div className="card">
+    <div className="card empty">
       <h1>Page not found</h1>
+      <p className="muted">That route is not part of this course.</p>
       <NavLink className="btn primary" to="/">Back home</NavLink>
     </div>
   )
@@ -772,7 +1097,7 @@ function Confetti() {
   return (
     <div className="confetti" aria-hidden>
       {Array.from({ length: 24 }).map((_, i) => (
-        <i key={i} style={{ left: `${(i * 17) % 100}%`, background: i % 2 ? '#3ee0c5' : '#f5b942', animationDelay: `${i * 30}ms` }} />
+        <i key={i} style={{ left: `${(i * 17) % 100}%`, background: i % 2 ? 'var(--teal)' : 'var(--gold)', animationDelay: `${i * 30}ms` }} />
       ))}
     </div>
   )
